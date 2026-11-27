@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include <arpa/inet.h>
 #include <errno.h>
+
+#include "callcount.h"
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/time.h>
@@ -187,6 +189,9 @@ ssize_t __wrap_recvfrom(int fd, void *buffer, size_t length, int flags, struct s
         if (n < 0 && errno == EWOULDBLOCK)
             errno = EAGAIN;   /* as a timed-out blocking receive reports */
     }
+    const int saved_errno = errno;
+    callcount_note(CALL_RECVFROM, n < 0, __builtin_return_address(0));
+    errno = saved_errno;
     int slot = fd - FIRST_SOCKET_FD;
     if (n > 0 && slot >= 0 && slot < SOCKET_SLOTS) {
         atomic_fetch_add(&total_count[slot], 1);
@@ -265,8 +270,11 @@ int __real_poll(struct pollfd *fds, nfds_t count, int timeout_ms);
 
 int __wrap_poll(struct pollfd *fds, nfds_t count, int timeout_ms)
 {
-    if (!nonblocking_waits || timeout_ms == 0)
-        return __real_poll(fds, count, timeout_ms);
+    if (!nonblocking_waits || timeout_ms == 0) {
+        const int ready = __real_poll(fds, count, timeout_ms);
+        callcount_note(CALL_POLL, ready == 0, __builtin_return_address(0));
+        return ready;
+    }
     uint64_t deadline = timeout_ms < 0 ? UINT64_MAX : nb_now_ms() + (uint64_t)timeout_ms;
     for (;;) {
         int ready = __real_poll(fds, count, 0);

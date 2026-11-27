@@ -16,7 +16,9 @@ if [ ! -f build/ffmpeg-host/config.h ]; then
         --disable-asm --enable-decoder=h264 --enable-parser=h264 --enable-decoder=mpeg2video --enable-parser=mpegvideo \
         --disable-debug >/dev/null)
 fi
-make -C build/ffmpeg-host -j8 >/dev/null && make -C build/ffmpeg-host install >/dev/null
+# Separate commands: in an "a && b" list, set -e lets a failing build through, and stale libraries get tested.
+make -C build/ffmpeg-host -j8 >/dev/null
+make -C build/ffmpeg-host install >/dev/null
 cc -std=c11 -O2 -Ibuild/prefix-host/include dev/vmx_test/decode_check.c build/prefix-host/lib/libavcodec.a \
    build/prefix-host/lib/libavutil.a -lpthread -lm -o build/vmx_test/decode_check_pc
 docker image inspect moonlight-vmx-test >/dev/null 2>&1 || docker build -q -t moonlight-vmx-test dev/vmx_test
@@ -31,7 +33,8 @@ docker run --rm -v "$PWD":/work -w /work moonlight-vmx-test sh -c '
       --enable-pthreads --disable-debug --disable-runtime-cpudetect --enable-static --disable-shared \
       --enable-altivec --disable-vsx --disable-power8 --enable-decoder=h264 --enable-parser=h264 \
       --enable-decoder=mpeg2video --enable-parser=mpegvideo >/dev/null
-  make -j"$(nproc)" >/dev/null 2>&1 && make install >/dev/null 2>&1
+  make -j"$(nproc)" >/dev/null 2>build-errors.txt || { cat build-errors.txt; exit 1; }
+  make install >/dev/null 2>&1
   cd /work
   powerpc-linux-gnu-gcc -std=gnu11 -O2 -static -Ibuild/prefix-ppclinux/include dev/vmx_test/decode_check.c \
       build/prefix-ppclinux/lib/libavcodec.a build/prefix-ppclinux/lib/libavutil.a -lpthread -lm \
@@ -41,7 +44,7 @@ for clip in "$@"; do
     for skip in 0 1; do
         want=$(build/vmx_test/decode_check_pc "$clip" 1 $skip)
         for threads in 1 6; do
-            got=$(docker run --rm -v "$PWD":/work -w /work moonlight-vmx-test \
+            got=$(docker run --rm -e FRAME_THREADS -e XDBK -e FAST -e SLICES -v "$PWD":/work -w /work moonlight-vmx-test \
                   qemu-ppc -cpu 7400 build/vmx_test/decode_check_ppc "$clip" $threads $skip)
             if [ "$got" = "$want" ]; then verdict=same; else verdict="DIFFERENT (PC: $want)"; fail=1; fi
             echo "$(basename "$clip"), deblocking $([ $skip = 1 ] && echo skipped || echo on), $threads thread(s): $got: $verdict"

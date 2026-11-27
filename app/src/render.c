@@ -38,6 +38,15 @@ static XsdkShader vertex_shader, pixel_shader;
 static int frame_qp = -1;           /* the shown frame's quantiser */
 static unsigned qp_frames, qp_sum;  /* for render_average_qp: frames with a quantiser since its last call, their sum */
 static volatile uint32_t *vertices;
+/* AirPlay: the picture at its own shape, centred, with black beside or above it (render_set_fit). A quad of its own,
+ * rewritten only when the picture's or the screen's size changes (a phone turned round). */
+static volatile uint32_t *fit_vertices;
+static bool fit;
+static int shown_width, shown_height;           /* the newest frame's size */
+static float crop_side;                         /* with fit: the share of the picture's width left out at each side */
+static int fit_for[5];                          /* what fit_vertices was written for: sizes, the crop */
+static int fit_half;                            /* fit_vertices holds two quads: the one drawn last, the next */
+static volatile uint32_t *fitted;               /* the half drawn from; NULL: write one first */
 static XsdkSamplerState sampler;
 static TextureSet sets[SETS];
 static int current = -1;           /* set holding the shown frame */
@@ -51,6 +60,54 @@ static bool use_tiled = true;
 void render_set_tiled(bool tiled)
 {
     use_tiled = tiled;
+}
+
+void render_set_fit(bool on)
+{
+    fit = on;
+}
+
+void render_set_crop_sides(float side)
+{
+    crop_side = side > 0.0f && side < 0.3f ? side : 0.0f;
+}
+
+/* The next half of fit_vertices for a picture of pw x ph (its sides cropped) on a target of tw x th: as large as
+ * fits, centred. Two halves, used in turn, so the quad isn't rewritten under a draw the GPU hasn't done yet (it is
+ * rewritten every frame while the crop slides). */
+static volatile uint32_t *write_fit_quad(int pw, int ph, int tw, int th)
+{
+    const int full_w = pw;
+    pw = (int)((float)pw * (1.0f - 2.0f * crop_side) + 0.5f);
+    float sx = 1.0f, sy = 1.0f;
+    if ((float)pw * th > (float)ph * tw)
+        sy = ((float)ph * tw) / ((float)pw * th);   /* wider than the screen: bars above and below */
+    else
+        sx = ((float)pw * th) / ((float)ph * tw);   /* taller: bars beside */
+    const float u0 = crop_side, u1 = 1.0f - crop_side;   /* the columns shown */
+    const float quad[CORNERS][VERTEX_FLOATS] = {
+        { -sx, sy, u0, 0.0f },
+        { sx, sy, u1, 0.0f },
+        { -sx, -sy, u0, 1.0f },
+        { sx, -sy, u1, 1.0f },
+    };
+    uint32_t words[VERTICES_BYTES / 4];
+    memcpy(words, quad, sizeof quad);
+    fit_half ^= 1;
+    volatile uint32_t *out = fit_vertices + fit_half * (VERTICES_BYTES / 4);
+    for (unsigned i = 0; i < VERTICES_BYTES / 4; i++)
+        out[i] = words[i];
+    xsdk_gpu_invalidate(xsdk_gpu_address(out), VERTICES_BYTES);
+    static int logged_w, logged_h, logged_side = -1;
+    const int side = (int)(crop_side * 100.0f + 0.5f);
+    if (full_w != logged_w || ph != logged_h || (crop_side == 0.0f) != (logged_side == 0)) {   /* not every step */
+        logged_w = full_w;
+        logged_h = ph;
+        logged_side = side;
+        printf("[I] render: %dx%d picture fitted to %dx%d (%.0f%% x %.0f%% of it)%s\n", full_w, ph, tw, th,
+               sx * 100.0f, sy * 100.0f, crop_side > 0.0f ? ", its sides cut off" : "");
+    }
+    return out;
 }
 
 bool render_init(void)
@@ -80,6 +137,9 @@ bool render_init(void)
     for (unsigned i = 0; i < VERTICES_BYTES / 4; i++)
         vertices[i] = words[i];
     xsdk_gpu_invalidate(xsdk_gpu_address(vertices), VERTICES_BYTES);
+    fit_vertices = xsdk_gpu_alloc(2 * VERTICES_BYTES);
+    if (!fit_vertices)
+        return false;
 
     const XsdkSampler s = {
         .mag_filter = XSDK_FILTER_LINEAR,
@@ -113,6 +173,10 @@ void render_shutdown(void)
     if (vertices)
         xsdk_gpu_free(vertices);
     vertices = NULL;
+    if (fit_vertices)
+        xsdk_gpu_free(fit_vertices);
+    fit_vertices = NULL;
+    fitted = NULL;
     xsdk_shader_free(&pixel_shader);
     xsdk_shader_free(&vertex_shader);
 }
@@ -224,6 +288,8 @@ void render_set_frame(AVFrame *f)
         av_frame_free(&f);
         return;
     }
+    shown_width = f->width;
+    shown_height = f->height;
     int next = (current + 1) % SETS;
     TextureSet *set = &sets[next];
     if (set->fence) {
@@ -275,10 +341,19 @@ bool render_draw(uint32_t target_width, uint32_t target_height)
     xsdk_gpu_set_texture(YUV_FRAG_SAMPLER_0_0, &set->planes[0], &sampler);
     xsdk_gpu_set_texture(YUV_FRAG_SAMPLER_0_1, &set->planes[1], &sampler);
     xsdk_gpu_set_texture(YUV_FRAG_SAMPLER_0_2, &set->planes[2], &sampler);
-    xsdk_gpu_set_vertices(0, xsdk_gpu_address(vertices), VERTICES_BYTES);
+    volatile uint32_t *quad = vertices;
+    if (fit && shown_width > 0 && shown_height > 0) {
+        const int want[5] = { shown_width, shown_height, (int)target_width, (int)target_height,
+                              (int)(crop_side * 100000.0f) };
+        if (!fitted || memcmp(want, fit_for, sizeof want) != 0) {
+            memcpy(fit_for, want, sizeof want);
+            fitted = write_fit_quad(shown_width, shown_height, (int)target_width, (int)target_height);
+        }
+        quad = fitted;
+    }
+    xsdk_gpu_set_vertices(0, xsdk_gpu_address(quad), VERTICES_BYTES);
     xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_STRIP, CORNERS);
     drawn_this_frame = current;
-    (void)target_width, (void)target_height;
     return true;
 }
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Cross-compiles a minimal FFmpeg (H.264 decoder + parser, pthreads) for xsdk, with AltiVec: the H.264 IDCTs, luma
+# Cross-compiles a minimal FFmpeg (H.264 and MPEG-2 decoders + parsers, AAC and ALAC for AirPlay, pthreads) for xsdk, with AltiVec: the H.264 IDCTs, luma
 # loop filter and qpel motion compensation in VMX. patches/ffmpeg-xenon-vmx128.patch takes out the vector integer
 # multiplies Xenon lacks; the build fails if any are left (tools: objdump scan below).
 # Run: docker run --rm -v "$PWD":/work moonlight-xsdk-toolchain /work/scripts/build-ffmpeg.sh
@@ -13,6 +13,8 @@ mkdir -p /work/build/ffmpeg-xsdk-vmx && cd /work/build/ffmpeg-xsdk-vmx
 # A build configured before MPEG-2 was added, or before the compiler went through scripts/xenon-cc.sh, is configured
 # again.
 grep -qs 'define CONFIG_MPEG2VIDEO_DECODER 1' config_components.h || rm -f config.h
+# Or before AirPlay's sound (AAC with ELD, and ALAC) was.
+grep -qs 'define CONFIG_ALAC_DECODER 1' config_components.h || rm -f config.h
 grep -qs 'xenon-cc.sh' ffbuild/config.mak || { rm -f config.h; find . -name '*.o' -delete 2>/dev/null || true; }
 if [ ! -f config.h ]; then
 /work/third_party/ffmpeg/configure \
@@ -24,6 +26,7 @@ if [ ! -f config.h ]; then
   --disable-debug --disable-runtime-cpudetect --enable-static --disable-shared \
   --enable-altivec --disable-vsx --disable-power8 \
   --enable-decoder=h264 --enable-parser=h264 --enable-decoder=mpeg2video --enable-parser=mpegvideo \
+  --enable-decoder=aac --enable-decoder=alac \
   --extra-cflags="-mcpu=cell -fno-pic -O3 -I$XSDK/include" \
   --extra-ldflags="-static -nostdlib -T $XSDK/src/xsdk.ld" \
   --extra-libs="-Wl,--start-group -lstdc++ $XSDK/build/libxsdk.a -lc -lm -lgcc -Wl,--end-group" \

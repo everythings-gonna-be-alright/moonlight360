@@ -70,9 +70,19 @@ target_link_libraries(gamestream PUBLIC moonlight-common-c CURL::libcurl expat m
 target_include_directories(gamestream PRIVATE "${TP}/moonlight-tv/core/moonlight-common-c/src")
 target_compile_definitions(gamestream PRIVATE PATH_MAX=260)
 
+# --- AirPlay receiver (airplay.cmake: UxPlay's library, libplist, Monocypher) ------------------------------------
+set(AIRPLAY_SRC "${CMAKE_CURRENT_SOURCE_DIR}/src/airplay")
+include(airplay.cmake)
+target_include_directories(airplay_uxplay BEFORE PRIVATE compat/posix)
+# xsdk lacks IPv6, multicast's names, recvmsg and FIONREAD (src/airplay/xenon_net_compat.h, and the
+# patches/uxplay-xenon.patch branches these switch on); mdnsd keeps announcing if XAM won't join the mDNS group.
+target_compile_definitions(airplay_uxplay PRIVATE AI_ADDRCONFIG=0 UXPLAY_NO_RECVMSG UXPLAY_NONBLOCKING_STREAM MDNSD_SEND_ONLY_FALLBACK
+  MDNSD_REANNOUNCE_SECS=20)
+target_compile_options(airplay_uxplay PRIVATE -include ${AIRPLAY_SRC}/xenon_net_compat.h)
+
 # --- The title ---------------------------------------------------------------------------------------------------
 add_executable(moonlight360
-  src/main.c src/config.c src/menu.c src/icons.c src/moon.c src/apps.c src/image.c src/coverart.c src/overlay.c src/ui.c src/theme.c src/gfx.c src/perf.c src/session.c src/wol.c src/discover.c src/video.c src/render.c src/audio.c src/input.c src/typetext.c src/uisound.c src/placement.c src/posix_stubs.c src/diag.c src/netfix.c src/logbuf.c src/devreturn.c)
+  src/main.c src/config.c src/menu.c src/icons.c src/moon.c src/apps.c src/image.c src/coverart.c src/overlay.c src/ui.c src/theme.c src/gfx.c src/perf.c src/session.c src/wol.c src/discover.c src/video.c src/render.c src/audio.c src/input.c src/typetext.c src/uisound.c src/placement.c src/posix_stubs.c src/diag.c src/netfix.c src/logbuf.c src/devreturn.c src/airplay.c src/callcount.c)
 set_target_properties(moonlight360 PROPERTIES C_STANDARD 17 C_EXTENSIONS ON)
 target_compile_options(moonlight360 PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter)
 target_include_directories(moonlight360 PRIVATE src "${FFMPEG_PREFIX}/include"
@@ -81,8 +91,11 @@ target_include_directories(moonlight360 PRIVATE src "${FFMPEG_PREFIX}/include"
 target_include_directories(moonlight360 PRIVATE "${TP}/stb")
 set_source_files_properties(src/image.c PROPERTIES COMPILE_OPTIONS "-Wno-sign-compare;-Wno-unused-function;-Wno-implicit-fallthrough")
 target_link_options(moonlight360 PRIVATE -Wl,--wrap=pthread_create -Wl,--wrap=setsockopt -Wl,--wrap=recvfrom -Wl,--wrap=connect
-  -Wl,--wrap=xsdk_log_write_bytes -Wl,--wrap=poll -Wl,--wrap=sendto -Wl,--wrap=send)
-target_link_libraries(moonlight360 PRIVATE gamestream moonlight-common-c opus
+  -Wl,--wrap=xsdk_log_write_bytes -Wl,--wrap=poll -Wl,--wrap=sendto -Wl,--wrap=send
+  -Wl,--wrap=select -Wl,--wrap=recv)
+target_link_libraries(moonlight360 PRIVATE gamestream moonlight-common-c opus airplay_uxplay
   "${FFMPEG_PREFIX}/lib/libavcodec.a" "${FFMPEG_PREFIX}/lib/libavutil.a")
 xsdk_add_shaders(moonlight360 shaders/yuv.vert shaders/yuv.frag shaders/shape.vert shaders/shape.frag shaders/font.vert shaders/font.frag shaders/image.vert shaders/image.frag)
-xsdk_add_xex(moonlight360 NAME "Moonlight 360" VERSION 0.4.1.0)
+# 0x40, INSECURE_SOCKETS: without it, started from devlaunch after a cold boot (no Aurora before it), the network
+# was half there: AirPlay got nothing until Aurora had run once (2026-11-26).
+xsdk_add_xex(moonlight360 NAME "Moonlight 360" VERSION 0.4.1.0 SYSTEM_FLAGS 0x40)

@@ -13,7 +13,7 @@
 enum {
     MAX_CHANNELS = 6,
     MAX_FRAME_SAMPLES = 960,          /* 20 ms at 48 kHz, the largest Opus frame Moonlight sends */
-    QUEUE_SAMPLES = 48000 / 5,        /* 200 ms of samples per channel */
+    QUEUE_SAMPLES = 48000,            /* 1 s of samples per channel: AirPlay's sound delay holds up to 300 ms */
     MIN_PREBUFFER = 48000 * 15 / 1000,/* never start playing with less than 15 ms queued */
     FRAMES_AHEAD = 6,                 /* 32 ms queued in the kernel's driver */
     FEEDER_HW_THREAD = 1,
@@ -83,36 +83,25 @@ static void *feed(void *arg)
     return NULL;
 }
 
-static int init(int audio_configuration, const POPUS_MULTISTREAM_CONFIGURATION opus, void *context, int flags)
+/* The queue emptied, the jitter buffer set (in samples at 48 kHz), and the console's output and its feeder opened. */
+static int open_output(int channel_count, unsigned prebuffer_samples)
 {
-    int err;
-    channels = opus->channelCount > MAX_CHANNELS ? MAX_CHANNELS : opus->channelCount;
-    decoder = opus_multistream_decoder_create(opus->sampleRate, opus->channelCount, opus->streams,
-                                              opus->coupledStreams, opus->mapping, &err);
-    if (!decoder) {
-        printf("[E] audio: opus decoder: %d\n", err);
-        return -1;
-    }
+    channels = channel_count > MAX_CHANNELS ? MAX_CHANNELS : channel_count;
     atomic_store(&queue_read, 0);
     atomic_store(&queue_write, 0);
     memset(&stats, 0, sizeof stats);
     output_open = false;
     primed = false;
-    prebuffer = (unsigned)opus->samplesPerFrame * 2;
+    prebuffer = prebuffer_samples;
     if (prebuffer < MIN_PREBUFFER)
         prebuffer = MIN_PREBUFFER;
-    if (prebuffer > QUEUE_SAMPLES / 4)
-        prebuffer = QUEUE_SAMPLES / 4;
-    if (!output_enabled) {
-        printf("[I] audio: %d channels, %d Hz; OUTPUT OFF (test): decoded, never played\n", opus->channelCount,
-               opus->sampleRate);
+    if (prebuffer > QUEUE_SAMPLES * 3 / 10)
+        prebuffer = QUEUE_SAMPLES * 3 / 10;   /* 300 ms; the feeder drops what's past three times it */
+    if (!output_enabled)
         return 0;
-    }
     NTSTATUS st = xsdk_audio_open(FRAMES_AHEAD);
     if (!NT_SUCCESS(st)) {
         printf("[E] audio: xsdk_audio_open: 0x%08X\n", (unsigned)st);
-        opus_multistream_decoder_destroy(decoder);
-        decoder = NULL;
         return -1;
     }
     atomic_store(&running, true);
@@ -121,12 +110,10 @@ static int init(int audio_configuration, const POPUS_MULTISTREAM_CONFIGURATION o
         return -1;
     }
     output_open = true;
-    printf("[I] audio: %d channels, %d Hz, %d-sample packets, %u ms jitter buffer\n", opus->channelCount,
-           opus->sampleRate, opus->samplesPerFrame, prebuffer * 1000 / 48000);
     return 0;
 }
 
-static void cleanup(void)
+static void close_output(void)
 {
     atomic_store(&running, false);
     if (output_open) {
@@ -134,9 +121,105 @@ static void cleanup(void)
         pthread_join(feeder, NULL);
         output_open = false;
     }
+}
+
+static int init(int audio_configuration, const POPUS_MULTISTREAM_CONFIGURATION opus, void *context, int flags)
+{
+    int err;
+    decoder = opus_multistream_decoder_create(opus->sampleRate, opus->channelCount, opus->streams,
+                                              opus->coupledStreams, opus->mapping, &err);
+    if (!decoder) {
+        printf("[E] audio: opus decoder: %d\n", err);
+        return -1;
+    }
+    if (open_output(opus->channelCount, (unsigned)opus->samplesPerFrame * 2) != 0) {
+        opus_multistream_decoder_destroy(decoder);
+        decoder = NULL;
+        return -1;
+    }
+    if (!output_enabled)
+        printf("[I] audio: %d channels, %d Hz; OUTPUT OFF (test): decoded, never played\n", opus->channelCount,
+               opus->sampleRate);
+    else
+        printf("[I] audio: %d channels, %d Hz, %d-sample packets, %u ms jitter buffer\n", opus->channelCount,
+               opus->sampleRate, opus->samplesPerFrame, prebuffer * 1000 / 48000);
+    return 0;
+}
+
+static void cleanup(void)
+{
+    close_output();
     if (decoder)
         opus_multistream_decoder_destroy(decoder);
     decoder = NULL;
+}
+
+/* ---- PCM from elsewhere (AirPlay): resampled to 48 kHz, as the console plays ---- */
+
+static struct {
+    double step;          /* input samples per output sample */
+    double phase;         /* where the next output sample falls, past prev */
+    float prev[MAX_CHANNELS];
+    int rate;
+    float volume;
+} pcm;
+
+int audio_pcm_open(int channel_count, int prebuffer_ms)
+{
+    memset(&pcm, 0, sizeof pcm);
+    pcm.volume = 1.0f;
+    if (open_output(channel_count, (unsigned)(48 * prebuffer_ms)) != 0)
+        return -1;
+    printf("[I] audio: PCM, %d channels, %u ms jitter buffer\n", channels, prebuffer * 1000 / 48000);
+    return 0;
+}
+
+void audio_pcm_close(void)
+{
+    close_output();
+}
+
+void audio_pcm_set_volume(float volume)
+{
+    pcm.volume = volume < 0.0f ? 0.0f : volume > 1.0f ? 1.0f : volume;
+}
+
+/* Linear interpolation between neighbouring input samples: enough for 44.1 to 48 kHz. */
+void audio_pcm_push(const float *in, int frames, int rate)
+{
+    if (!output_open || frames <= 0 || rate <= 0)
+        return;
+    if (rate != pcm.rate) {
+        pcm.rate = rate;
+        pcm.step = (double)rate / 48000.0;
+        pcm.phase = 0.0;
+    }
+    unsigned write = atomic_load(&queue_write);
+    /* Output samples fall at prev + phase; prev is the input sample before this call's first one (index -1). */
+    while (pcm.phase < (double)frames - 1.0 + 1.0) {
+        const int i = (int)pcm.phase;          /* 0: between prev and in[0]; k: between in[k-1] and in[k] */
+        const float t = (float)(pcm.phase - i);
+        if (i >= frames)
+            break;
+        if (queued() >= QUEUE_SAMPLES - 1) {
+            stats.overflows++;
+            break;
+        }
+        float *out = &queue[write * MAX_CHANNELS];
+        for (int c = 0; c < channels; c++) {
+            const float a = i == 0 ? pcm.prev[c] : in[(i - 1) * channels + c];
+            const float b = in[i * channels + c];
+            out[c] = (a + (b - a) * t) * pcm.volume;
+        }
+        write = (write + 1) % QUEUE_SAMPLES;
+        atomic_store(&queue_write, write);
+        pcm.phase += pcm.step;
+    }
+    pcm.phase -= (double)frames;
+    if (pcm.phase < 0.0)
+        pcm.phase = 0.0;
+    for (int c = 0; c < channels; c++)
+        pcm.prev[c] = in[(frames - 1) * channels + c];
 }
 
 static void decode_and_play(char *data, int length)

@@ -41,7 +41,8 @@ SIZES = [
 ]
 
 # The menus' icons (icons.h's Icon, in its order): Material Symbols Rounded names, from dev/fonts/
-# MaterialSymbolsRounded-icons.ttf (make_icon_font.py cuts it). Each is drawn ICON_PX square, centred.
+# MaterialSymbolsRounded-icons.ttf (make_icon_font.py cuts it). Each is drawn ICON_PX square, centred, or at the size
+# given third.
 ICONS = [
     ("APP", "apps"),
     ("HOST", "desktop_windows"),
@@ -65,6 +66,12 @@ ICONS = [
     ("WAKE", "power_settings_new"),
     ("TEST", "science"),
     ("KEYBOARD", "keyboard"),
+    ("AIRPLAY", "airplay"),
+    ("AIRPLAY_SMALL", "airplay", 20),   # a size of its own: scaled down from 30 it smears to one side
+    # The phone, tablet or Mac mirroring, in the header's AirPlay chip.
+    ("PHONE_SMALL", "phone_iphone", 20),
+    ("TABLET_SMALL", "tablet_mac", 20),
+    ("LAPTOP_SMALL", "laptop_mac", 20),
 ]
 ICON_CODES = {
     "apps": 0xE5C3, "desktop_windows": 0xE30C, "aspect_ratio": 0xE85B, "movie": 0xE404,
@@ -72,7 +79,8 @@ ICON_CODES = {
     "volume_up": 0xE050, "graphic_eq": 0xE1B8, "package_2": 0xF569, "view_agenda": 0xE8E9,
     "smart_display": 0xF06A, "brush": 0xE3AE, "description": 0xE873, "palette": 0xE40A, "autorenew": 0xE863,
     "picture_in_picture_alt": 0xE911, "vibration": 0xF2CB, "power_settings_new": 0xF8C7, "science": 0xEA4B,
-    "keyboard": 0xE312,
+    "keyboard": 0xE312, "airplay": 0xE055,
+    "phone_iphone": 0xF2DA, "tablet_mac": 0xE331, "laptop_mac": 0xE320,
 }
 ICON_PX = 30
 
@@ -120,11 +128,12 @@ def main():
             glyphs.append((point, ax, ay, w, h, left, baseline + top, round(advance * 64)))
         glyph_tables.append(glyphs)
     # The icons: each centred in an ICON_PX square, its ink's place in that square kept (left, top).
-    icon_font = ImageFont.truetype(os.path.join(HERE, "MaterialSymbolsRounded-icons.ttf"), ICON_PX)
     icons = []
-    for _, name in ICONS:
-        canvas = Image.new("L", (ICON_PX, ICON_PX), 0)
-        ImageDraw.Draw(canvas).text((ICON_PX / 2, ICON_PX / 2), chr(ICON_CODES[name]), font=icon_font, fill=255,
+    for entry in ICONS:
+        name, px = entry[1], entry[2] if len(entry) > 2 else ICON_PX
+        icon_font = ImageFont.truetype(os.path.join(HERE, "MaterialSymbolsRounded-icons.ttf"), px)
+        canvas = Image.new("L", (px, px), 0)
+        ImageDraw.Draw(canvas).text((px / 2, px / 2), chr(ICON_CODES[name]), font=icon_font, fill=255,
                                     anchor="mm")
         box = canvas.getbbox()
         img = canvas.crop(box)
@@ -132,7 +141,7 @@ def main():
         if x + w + PAD > ATLAS_W:
             x, y, shelf = 0, y + shelf + PAD, 0
         atlas_rows.append((img, x, y))
-        icons.append((len(icons), x, y, w, h, box[0], box[1], ICON_PX * 64))
+        icons.append((len(icons), x, y, w, h, box[0], box[1], px * 64))
         x += w + PAD
         shelf = max(shelf, h)
     atlas_h = y + shelf + PAD

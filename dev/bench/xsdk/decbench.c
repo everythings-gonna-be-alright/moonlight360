@@ -18,6 +18,8 @@
 #include "devreturn.h"
 #include "xsdk/gpu.h"
 #include "xsdk/kernel.h"
+#include "xsdk/present.h"
+#include "xsdk/text.h"
 #include "xsdk/texture.h"
 #include "xsdk/thread.h"
 
@@ -92,7 +94,19 @@ typedef struct {
                                   GPU (2048 and 1024 at 1080p); 0: FFmpeg's own buffers, rows 1920 and 960 apart */
     int cr_offset;     /* with pitch: the third plane starts this many bytes into its memory */
     int tune;          /* ff_xenon_tune: the decoder's experiments, by bit (h264dec.h) */
+    bool frame_threads;   /* threads decode whole frames, as for AirPlay (the phone sends one slice a frame) */
+    bool waits;        /* frame threads: what the workers' time goes on (pthread_frame.c's counters) */
+    bool plain;        /* no checksums: with frame threads the workers decode on while this thread sums a picture, so
+                          taking that time off the clock (as avg does) flatters the pass; plain's avg is wall-clock */
 } Pass;
+
+/* "airplay" in the dev server's arguments: a phone's stream recorded by the app (aprecord=N), read from
+ * airplay_record.log beside the .xex. Its checksums are compared with the first pass's, there being none from the
+ * Mac. At most RECORDED_FRAMES of it, to keep each pass short. */
+#define RECORDED -1
+enum { RECORDED_FRAMES = 900 };
+static Clip recorded = { "iPhone recording" };
+static uint32_t recorded_checksum;
 
 /* All passes as the app decodes now: 6 slice threads on the three cores. */
 #define ALL_HW 6, false, false, false, 2, { 3, 4, 5, 0, 1 }, 5
@@ -187,6 +201,208 @@ static const Pass tune_passes[] = {
     { "as the app, skip deblock", NORMAL24, ALL_HW_SKIP, .queue = 24, .tune = NOW, APP_NOW },
 };
 
+/* "airplay" runs these on the recording: as the app decodes it (6 frame threads, one on each hardware thread, the
+ * feeding thread beside the network's), then on one thread with the decoder timing its own parts, then the app's
+ * way with each of its H.264 experiments (ff_xenon_tune) left out in turn, and none of them. */
+#define FRAMES(n) n, false, false, false, 1, { 2, 3, 4, 5, 0, 1 }, 6, .frame_threads = true
+/* 2026-11-26: what the motion compensation still done in C costs (FFmpeg's AltiVec covers 16x16 luma and 8-wide
+ * chroma only): the decoder's TEST bits skip 8x8 luma (0x2000), 4x4 luma (0x4000) and chroma narrower than 8
+ * (0x8000); the picture is then wrong, the time saved is the most vector code could win. */
+#define SKIP8 0x2000
+#define SKIP4 0x4000
+#define SKIPC 0x8000
+/* 2026-11-26, deblocking: the decoder's TEST bits skip the luma intra filter (0x10000), the normal luma filter
+ * (0x20000) and chroma's (0x40000); skipping deblocking altogether also skips deciding the edges' strengths, so the
+ * difference between the last two is what that bookkeeping costs. */
+#define SKIP_LI 0x10000
+#define SKIP_L 0x20000
+#define SKIP_CH 0x40000
+static const Pass airplay_passes[] = {
+    /* Six frame threads: summed once, for the pictures' checksum the other passes are held to; then plain, timed by
+     * the wall clock (the summed pass's avg leaves the checksums' time out while the other threads decode on). */
+    { "6 frame thr, summed", RECORDED, FRAMES(6), .tune = NOW, APP_NOW },
+    { "6 frame threads (the app)", RECORDED, FRAMES(6), .tune = NOW, APP_NOW, .plain = true },
+    { "1 thr", RECORDED, ONE, .tune = NOW, APP_NOW },
+    { "1 thr, skip deblock", RECORDED, 1, true, false, false, 2, { 0 }, 0, .tune = NOW, APP_NOW },
+    { "1 thr, no small-block MC", RECORDED, ONE, .tune = NOW | SKIP8 | SKIP4 | SKIPC, APP_NOW },
+    { "1 thr, no MC", RECORDED, 1, true, false, true, 2, { 0 }, 0, .tune = NOW, APP_NOW },
+    { "1 thr, PARSE ONLY", RECORDED, 1, true, true, false, 2, { 0 }, 0, .tune = NOW, APP_NOW },
+};
+
+/* "airplay threads", 2026-11-26: more frame threads than the six hardware threads. A worker waiting for the rows
+ * of the picture it predicts from leaves its hardware thread idle; a seventh or eighth could use the gap, at a
+ * frame more of delay each (FFmpeg hands a picture back threads - 1 frames after it went in). The extra workers go
+ * round the same list of hardware threads again: the seventh on hw 2, the eighth on hw 3, and so on. */
+/* The hardware threads come in pairs, a core each: 0 and 1, 2 and 3, 4 and 5. The feeding thread is on hw 1. */
+#define FRAMES_ON(n, ...) n, false, false, false, 1, { __VA_ARGS__ }, n, .frame_threads = true
+static const Pass thread_passes[] = {
+    /* 2026-11-26, first run: 6: 19.6 ms; 7: 24.1; 8: 25.9; 9: 24.5; 10: 24.5; 12: 22.7 (8's pictures the same as
+     * 6's). Now fewer than six, and where they sit: a core to itself, or two workers sharing one. All timed plain,
+     * by the wall clock. */
+    { "6 frame threads (the app)", RECORDED, FRAMES(6), .tune = NOW, APP_NOW, .plain = true },
+    { "5: hw 2,3,4,5,0", RECORDED, FRAMES_ON(5, 2, 3, 4, 5, 0), .tune = NOW, APP_NOW, .plain = true },
+    { "4: hw 2,3,4,5 (two cores)", RECORDED, FRAMES_ON(4, 2, 3, 4, 5), .tune = NOW, APP_NOW, .plain = true },
+    { "4: hw 0,2,4,5 (three cores)", RECORDED, FRAMES_ON(4, 0, 2, 4, 5), .tune = NOW, APP_NOW, .plain = true },
+    { "3: hw 2,3,4 (the app's 3)", RECORDED, FRAMES_ON(3, 2, 3, 4), .tune = NOW, APP_NOW, .plain = true },
+    { "3: hw 0,2,4 (a core each)", RECORDED, FRAMES_ON(3, 0, 2, 4), .tune = NOW, APP_NOW, .plain = true },
+    { "2: hw 2,4 (a core each)", RECORDED, FRAMES_ON(2, 2, 4), .tune = NOW, APP_NOW, .plain = true },
+    { "6 frame threads again", RECORDED, FRAMES(6), .tune = NOW, APP_NOW, .plain = true },
+};
+
+/* "airplay profile", 2026-11-26: where the recorded clip's time goes that the passes above don't show. The frame
+ * threads' time (decoding, blocked on the picture before, waiting for a frame), for six workers and for three with a
+ * core each; and one thread with the decoder timing its own parts: CABAC's macroblock headers apart from its
+ * coefficients, with the bytes of the stream each reads. */
+static const Pass profile_passes[] = {
+    { "6 frame threads (the app)", RECORDED, FRAMES(6), .tune = NOW, APP_NOW, .plain = true },
+    { "6 frame thr, waits timed", RECORDED, FRAMES(6), .tune = NOW, APP_NOW, .plain = true, .waits = true },
+    { "3: hw 0,2,4, waits timed", RECORDED, FRAMES_ON(3, 0, 2, 4), .tune = NOW, APP_NOW, .plain = true, .waits = true },
+    { "1 thr", RECORDED, ONE, .tune = NOW, APP_NOW, .plain = true },
+    { "PROFILE, 1 thr", RECORDED, ONE, .prof = true, .tune = NOW, APP_NOW, .plain = true },
+};
+
+/* "airplay blocked", 2026-11-26: the fifth of the six workers' time spent blocked on the picture before (profile
+ * above: 23.8 of 118.9 ms a frame). What moves it: which workers share a core (frames next to each other, as now,
+ * so that a blocked worker leaves the core to the one it waits for; or three frames apart); and how fast the
+ * workers would be with nothing to wait for (no motion compensation: no picture, no waits) or less to do before a
+ * row is ready for the next frame (deblocking skipped: a wrong picture). */
+#define FRAMES_DO(n, skip, parse, nomc) n, skip, parse, nomc, 1, { 2, 3, 4, 5, 0, 1 }, 6, .frame_threads = true
+static const Pass blocked_passes[] = {
+    { "6: neighbours share a core", RECORDED, FRAMES(6), .tune = NOW, APP_NOW, .plain = true, .waits = true },
+    { "6: 3 frames apart share", RECORDED, FRAMES_ON(6, 2, 4, 0, 3, 5, 1), .tune = NOW, APP_NOW, .plain = true,
+      .waits = true },
+    { "6: skip deblock (wrong pic)", RECORDED, FRAMES_DO(6, true, false, false), .tune = NOW, APP_NOW, .plain = true,
+      .waits = true },
+    { "6: no MC (nothing to wait)", RECORDED, FRAMES_DO(6, true, false, true), .tune = NOW, APP_NOW, .plain = true,
+      .waits = true },
+    { "6: parse only", RECORDED, FRAMES_DO(6, true, true, false), .tune = NOW, APP_NOW, .plain = true, .waits = true },
+    { "6: neighbours, again", RECORDED, FRAMES(6), .tune = NOW, APP_NOW, .plain = true, .waits = true },
+};
+
+/* "airplay xdbk", 2026-11-26: cross-thread deblocking (ff_xenon_tune's 0x100000; h264_slice.c). A frame's rows are
+ * filtered by the thread waiting for them, the next frame's, in place of its owner. First summed, to see the
+ * pictures are the same on the console as without it; then timed plain, with the workers' time. */
+#define XDBK 0x100000
+#define XDBK_ALL 0x200000   /* TEST: every row left to the next frame's thread, asleep for it or not */
+#define APART 2, 4, 0, 3, 5, 1   /* frames three apart share a core; as the app has it, neighbours do */
+static const Pass xdbk_passes[] = {
+    /* 2026-11-26, neighbours sharing a core (the app): without 19.7 ms; rows left to sleeping threads only 20.3;
+     * every row left 19.8. Pictures the same each way (0241b164). A thread asleep for the frame before sits on
+     * that frame's own core, which the frame before then has to itself: waking it to help takes the half back.
+     * So here with frames three apart sharing a core, where the helper is on another core. */
+    { "6 thr, summed", RECORDED, FRAMES(6), .tune = NOW, APP_NOW },
+    { "apart + cross, summed", RECORDED, FRAMES_ON(6, APART), .tune = NOW | XDBK, APP_NOW },
+    { "6 neighbours (the app)", RECORDED, FRAMES(6), .tune = NOW, APP_NOW, .plain = true, .waits = true },
+    { "6 apart", RECORDED, FRAMES_ON(6, APART), .tune = NOW, APP_NOW, .plain = true, .waits = true },
+    { "6 apart + cross (sleepers)", RECORDED, FRAMES_ON(6, APART), .tune = NOW | XDBK, APP_NOW, .plain = true,
+      .waits = true },
+    { "6 apart + cross (every row)", RECORDED, FRAMES_ON(6, APART), .tune = NOW | XDBK | XDBK_ALL, APP_NOW,
+      .plain = true, .waits = true },
+    { "6 neighbours + cross (every)", RECORDED, FRAMES(6), .tune = NOW | XDBK | XDBK_ALL, APP_NOW, .plain = true,
+      .waits = true },
+    { "6 apart, again", RECORDED, FRAMES_ON(6, APART), .tune = NOW, APP_NOW, .plain = true, .waits = true },
+    { "6 neighbours, again", RECORDED, FRAMES(6), .tune = NOW, APP_NOW, .plain = true, .waits = true },
+};
+
+/* Tried and taken out, 2026-11-26 (one thread 59.3 ms a frame, six 19.5):
+ * - Is motion compensation waiting for memory? Blocks read from where they are in the reference instead of where
+ *   their motion vectors point (a TEST bit, the fraction kept so the same filters ran): 58.4 ms and 19.0. No.
+ * - mc_part's nineteen arguments, eleven through the stack, repacked into eight in registers: 59.3 and 19.5, no
+ *   change. The "1,800 cycles a block outside the pixel functions" the profile shows is the profile's own six
+ *   clock reads and counters a block. Trust a pass's time against another's, not the profile's small parts. */
+/* "airplay head": the one-thread profile alone, to tune the macroblock headers and motion's overhead by. */
+static const Pass head_passes[] = {
+    { "6 frame threads (the app)", RECORDED, FRAMES(6), .tune = NOW, APP_NOW, .plain = true },
+    { "1 thr", RECORDED, ONE, .tune = NOW, APP_NOW, .plain = true },
+    { "PROFILE, 1 thr", RECORDED, ONE, .prof = true, .tune = NOW, APP_NOW, .plain = true },
+    { "6 frame threads, again", RECORDED, FRAMES(6), .tune = NOW, APP_NOW, .plain = true },
+};
+
+/* "airplay deblock", 2026-11-26: deblocking a macroblock at a time in vector code (ff_xenon_tune's 0x400000;
+ * h264_loopfilter.c, ppc/h264_xenon_deblock.h) against FFmpeg's way, an edge a call, which cost some 12,000 cycles a
+ * macroblock. The 1080p streams as the app decodes them (six slice threads), then the recorded phone's stream with
+ * six frame threads and with one. "Strengths only" decides every edge's strength and filters nothing (a wrong
+ * picture): against "skip deblock" it is the new bookkeeping's cost, against the full pass the filters'. */
+#define XDB 0x400000
+#define XDB_NONE 0x800000
+#define CABAC12 1
+#define ONE_SKIP 1, true, false, false, 2, { 0 }, 0
+static const Pass deblock_passes[] = {
+    { "CAVLC: an edge a call", NORMAL24, SIX, .tune = NOW, APP_NOW },
+    { "CAVLC: by macroblock", NORMAL24, SIX, .tune = NOW | XDB, APP_NOW },
+    { "CAVLC: strengths only", NORMAL24, SIX, .tune = NOW | XDB | XDB_NONE, APP_NOW },
+    { "CAVLC: skip deblock", NORMAL24, ALL_HW_SKIP, .queue = 24, .tune = NOW, APP_NOW },
+    { "CABAC: an edge a call", CABAC12, ALL_HW, .tune = NOW, APP_NOW },
+    { "CABAC: by macroblock", CABAC12, ALL_HW, .tune = NOW | XDB, APP_NOW },
+    { "6 frame thr, edge, summed", RECORDED, FRAMES(6), .tune = NOW, APP_NOW },
+    { "6 frame thr, by MB, summed", RECORDED, FRAMES(6), .tune = NOW | XDB, APP_NOW },
+    { "6 frame thr: an edge a call", RECORDED, FRAMES(6), .tune = NOW, APP_NOW, .plain = true },
+    { "6 frame thr: by macroblock", RECORDED, FRAMES(6), .tune = NOW | XDB, APP_NOW, .plain = true },
+    { "1 thr: an edge a call", RECORDED, ONE, .tune = NOW, APP_NOW, .plain = true },
+    { "1 thr: by macroblock", RECORDED, ONE, .tune = NOW | XDB, APP_NOW, .plain = true },
+    { "1 thr: strengths only", RECORDED, ONE, .tune = NOW | XDB | XDB_NONE, APP_NOW, .plain = true },
+    { "1 thr: skip deblock", RECORDED, ONE_SKIP, .tune = NOW, APP_NOW, .plain = true },
+    { "6 frame thr: edge, again", RECORDED, FRAMES(6), .tune = NOW, APP_NOW, .plain = true },
+    { "6 frame thr: by MB, again", RECORDED, FRAMES(6), .tune = NOW | XDB, APP_NOW, .plain = true },
+};
+
+/* "airplay mc", 2026-11-26: is motion compensation's time the pixel functions' arithmetic, or memory? A profiled
+ * pass counts how often the stream calls each luma function (by block size and quarter-pixel position) and each
+ * chroma one; mc_costs then times every one of them alone, on a few rows that stay in the cache, with the app's row
+ * pitch. Calls times cycles is what the arithmetic alone would take a frame; the profile's luma and chroma time is
+ * what it takes in the decoder. */
+static const Pass mc_passes[] = {
+    { "1 thr", RECORDED, ONE, .tune = NOW | XDB, APP_NOW, .plain = true },
+    { "PROFILE, 1 thr", RECORDED, ONE, .prof = true, .tune = NOW | XDB, APP_NOW, .plain = true },
+};
+
+/* "airplay memory", 2026-11-26: "airplay mc" found motion compensation's calls take about twice in the decoder
+ * what they take alone in the cache. Is it the reference picture's memory, the written picture's, or neither?
+ * "Reference in the cache" reads every block from one small window of the reference (a wrong picture). Then what
+ * the decoder asks for ahead (h264_mb_template.c): the reference's lines (as now), the written picture's too, the
+ * written picture's alone, nothing. One thread, then the six frame threads. */
+#define BASE (8 | 32 | 64 | XDB)
+#define REF_HOT 0x1000000
+static const Pass memory_passes[] = {
+    { "1: as now (reference ahead)", RECORDED, ONE, .tune = BASE | 128 | 768, APP_NOW, .plain = true },
+    { "1: reference in the cache", RECORDED, ONE, .tune = BASE | 128 | 768 | REF_HOT, APP_NOW, .plain = true },
+    { "1: both pictures ahead", RECORDED, ONE, .tune = BASE | 128, APP_NOW, .plain = true },
+    { "1: written picture ahead", RECORDED, ONE, .tune = BASE | 128 | 512, APP_NOW, .plain = true },
+    { "1: FFmpeg's own prefetch", RECORDED, ONE, .tune = BASE, APP_NOW, .plain = true },
+    { "6: as now (reference ahead)", RECORDED, FRAMES(6), .tune = BASE | 128 | 768, APP_NOW, .plain = true },
+    { "6: reference in the cache", RECORDED, FRAMES(6), .tune = BASE | 128 | 768 | REF_HOT, APP_NOW, .plain = true },
+    { "6: both pictures ahead", RECORDED, FRAMES(6), .tune = BASE | 128, APP_NOW, .plain = true },
+    { "6: written picture ahead", RECORDED, FRAMES(6), .tune = BASE | 128 | 512, APP_NOW, .plain = true },
+    { "6: FFmpeg's own prefetch", RECORDED, FRAMES(6), .tune = BASE, APP_NOW, .plain = true },
+    { "6: as now, again", RECORDED, FRAMES(6), .tune = BASE | 128 | 768, APP_NOW, .plain = true },
+};
+
+static bool load_recording(void)
+{
+    FILE *f = fopen("airplay_record.h264", "rb");   /* sent by the dev server (build/airplay) */
+    if (!f)
+        f = fopen("airplay_record.log", "rb");   /* or as the app left it */
+    if (!f) {
+        printf("airplay: no airplay_record.log beside the .xex (record one with the app's aprecord=N)\n");
+        return false;
+    }
+    fseek(f, 0, SEEK_END);
+    const long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t *data = malloc((size_t)size + AV_INPUT_BUFFER_PADDING_SIZE);
+    const size_t got = data ? fread(data, 1, (size_t)size, f) : 0;
+    fclose(f);
+    if (!data || got != (size_t)size) {
+        printf("airplay: reading airplay_record.log failed\n");
+        return false;
+    }
+    memset(data + size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+    recorded.start = data;
+    recorded.end = data + size;
+    printf("airplay: the recording, %ld bytes; the first %d frames of it a pass\n\n", size, RECORDED_FRAMES);
+    return true;
+}
+
 /* "tune mpeg2" runs these: MPEG-2 at three bitrates, with the decoder timing its own parts (libavcodec/xenon_mpeg.h)
  * and its steps of 2026-11-25 switched on one after another (ff_xenon_tune's bits 1024, 2048 and 4096). */
 #define M5 14
@@ -207,6 +423,58 @@ static const Pass tune_passes[] = {
     { "+ both", n, SIX, .tune = NOW | COPIES | SHORTCUT | TRANSFORM, APP_NOW }, \
     { "PROFILE, 6 thr, + both", n, SIX, .prof = true, .tune = NOW | COPIES | SHORTCUT | TRANSFORM, APP_NOW }
 static const Pass mpeg2_passes[] = { MPEG2_CLIP(M5), MPEG2_CLIP(M13), MPEG2_CLIP(M26) };
+
+/* "tune order", 2026-11-27: a frame's 24 slices taken from the queue largest first (ff_xenon_tune's 0x4000000,
+ * h264_slice.c) against the stream's order, in which the frame ends with whichever slices come last, each alone on
+ * its thread while the others have nothing left (16% of six threads' time in a 2026-11-25 profile). The profiled
+ * passes print how many threads were busy on average and when each slice started and ended. */
+#define LARGEST 0x4000000
+#define ORDER(n) \
+    { "6 thr, the stream's order", n, SIX, .tune = NOW | XDB, APP_NOW }, \
+    { "6 thr, largest first", n, SIX, .tune = NOW | XDB | LARGEST, APP_NOW }, \
+    { "6 thr, stream's order, again", n, SIX, .tune = NOW | XDB, APP_NOW }, \
+    { "6 thr, largest first, again", n, SIX, .tune = NOW | XDB | LARGEST, APP_NOW }
+static const Pass order_passes[] = {
+    ORDER(NORMAL24), ORDER(MID22), ORDER(LEAN22),
+    { "PROFILE, the stream's order", NORMAL24, SIX, .prof = true, .tune = NOW | XDB, APP_NOW },
+    { "PROFILE, largest first", NORMAL24, SIX, .prof = true, .tune = NOW | XDB | LARGEST, APP_NOW },
+    { "PROFILE, the stream's order", MID22, SIX, .prof = true, .tune = NOW | XDB, APP_NOW },
+    { "PROFILE, largest first", MID22, SIX, .prof = true, .tune = NOW | XDB | LARGEST, APP_NOW },
+};
+
+/* "tune idct8", 2026-11-27: the 8x8 transform's rows added to the picture without loading back what was just
+ * stored, and its rounding added in the vector (ff_xenon_tune's 0x8000000, ppc/h264dsp.c); FFmpeg's code waits for
+ * a store nine times a block. x264 streams with 8x8dct use it for most intra blocks and many inter ones. */
+#define IDCT8 0x8000000
+/* With it, the deblocking shortcut for a 16x16 block without coefficients among its like (0x10000000,
+ * h264_loopfilter.c): no strength can be other than 0, found out without working the strengths out. */
+#define CALM 0x10000000
+#define IDCT8_PASSES(n, hw) \
+    { "as it was", n, hw, .tune = NOW | XDB | LARGEST, APP_NOW }, \
+    { "8x8 rows stored once", n, hw, .tune = NOW | XDB | LARGEST | IDCT8, APP_NOW }, \
+    { "and the calm-MB shortcut", n, hw, .tune = NOW | XDB | LARGEST | IDCT8 | CALM, APP_NOW }, \
+    { "as it was, again", n, hw, .tune = NOW | XDB | LARGEST, APP_NOW }, \
+    { "both, again", n, hw, .tune = NOW | XDB | LARGEST | IDCT8 | CALM, APP_NOW }
+static const Pass idct8_passes[] = {
+    IDCT8_PASSES(NORMAL24, SIX), IDCT8_PASSES(MID22, SIX), IDCT8_PASSES(CABAC12, ALL_HW),
+};
+
+/* "tune mpeg2 direct", 2026-11-27: MPEG-2's 16x16 frame prediction done directly (ff_xenon_tune's 0x2000000,
+ * mpegvideo_dec.c) against FFmpeg's general motion code; and with every block read from a window of the reference
+ * that stays in the cache (0x1000000, a wrong picture), for what waiting for the reference's memory costs. */
+#define MPEG_NOW (NOW | COPIES | SHORTCUT | TRANSFORM)
+#define MPEG_DIRECT 0x2000000
+#define MPEG_REF_HOT 0x1000000
+#define MPEG2_DIRECT(n) \
+    { "6 thr, FFmpeg's motion code", n, SIX, .tune = MPEG_NOW, APP_NOW }, \
+    { "6 thr, direct", n, SIX, .tune = MPEG_NOW | MPEG_DIRECT, APP_NOW }, \
+    { "6 thr, direct, ref in cache", n, SIX, .tune = MPEG_NOW | MPEG_DIRECT | MPEG_REF_HOT, APP_NOW }, \
+    { "1 thr, FFmpeg's motion code", n, ONE, .tune = MPEG_NOW, APP_NOW }, \
+    { "1 thr, direct", n, ONE, .tune = MPEG_NOW | MPEG_DIRECT, APP_NOW }, \
+    { "1 thr, direct, ref in cache", n, ONE, .tune = MPEG_NOW | MPEG_DIRECT | MPEG_REF_HOT, APP_NOW }, \
+    { "6 thr, FFmpeg's, again", n, SIX, .tune = MPEG_NOW, APP_NOW }, \
+    { "6 thr, direct, again", n, SIX, .tune = MPEG_NOW | MPEG_DIRECT, APP_NOW }
+static const Pass mpeg2_direct_passes[] = { MPEG2_DIRECT(M5), MPEG2_DIRECT(M13), MPEG2_DIRECT(M26) };
 
 /* What memory alone costs a frame of whole-pixel motion compensation: every macroblock of a 1080p frame copied from
  * one picture to another as the decoder does it (16 rows of 16 luma bytes, 8 rows of 8 for each chroma plane, in
@@ -302,8 +570,20 @@ static void memory_tests(void)
 /* The decoder's own timing (h264dec.h, the same order). */
 enum { XPROF_SKIP, XPROF_HEAD, XPROF_RESIDUAL, XPROF_MC, XPROF_INTRA, XPROF_IDCT, XPROF_FILTER, XPROF_TOTAL,
        XPROF_START, XPROF_END, XPROF_MBS, XPROF_SKIPPED, XPROF_INTRA_MBS, XPROF_SLICES, XPROF_MID,
-       XPROF_MC_LUMA, XPROF_MC_CHROMA, XPROF_MC_PREFETCH, XPROF_IDCT_LUMA, XPROF_FAST_MBS, XPROF_SLICE_N = 32 };
+       XPROF_MC_LUMA, XPROF_MC_CHROMA, XPROF_MC_PREFETCH, XPROF_IDCT_LUMA, XPROF_FAST_MBS,
+       XPROF_HEAD_BYTES, XPROF_RESIDUAL_BYTES, XPROF_MID_AT, XPROF_SLICE_N = 32 };
 enum { XPROF_MAIN_FRAME, XPROF_MAIN_SPLIT, XPROF_MAIN_NALS, XPROF_MAIN_EXECUTE, XPROF_MAIN_FRAMES, XPROF_MAIN_N = 8 };
+enum { XHEAD_SKIPFLAG, XHEAD_TYPE, XHEAD_CACHES, XHEAD_PREDICT, XHEAD_WRITEBACK, XHEAD_STAGES,
+       XHEAD_INTER = 0, XHEAD_INTRA = XHEAD_STAGES, XHEAD_MVDS = 2 * XHEAD_STAGES, XHEAD_MC_CALLS, XHEAD_WHOLE, XHEAD_N = 16 };
+extern uint64_t ff_xenon_head_prof[XHEAD_N];
+/* Motion compensation's calls in a profiled pass (h264dec.h): luma by block size (16, 8, 4) and quarter-pixel
+ * position; chroma by width (8, 4, 2) and kind (bit 0 a fraction across, bit 1 down), rows and calls. */
+extern uint64_t ff_xenon_mc_hist[3][16], ff_xenon_mc_chroma_rows[3][4], ff_xenon_mc_chroma_calls[3][4];
+/* Frame threads' time (pthread_frame.c), in timebase ticks / 256, all workers together. */
+enum { XFRAME_WORK, XFRAME_AWAIT, XFRAME_AWAITS, XFRAME_IDLE, XFRAME_FRAMES, XFRAME_HELP, XFRAME_HELPS,
+       XFRAME_N = 8 };
+extern int ff_xenon_frame_prof;
+extern uint32_t ff_xenon_frame_prof_ticks[XFRAME_N];
 extern int ff_xenon_prof, ff_xenon_tune;
 extern uint64_t ff_xenon_prof_slice[64][XPROF_SLICE_N];
 extern uint64_t ff_xenon_prof_main[XPROF_MAIN_N];
@@ -387,6 +667,38 @@ static void print_profile(void)
            (double)(s[XPROF_MC] - s[XPROF_MC_LUMA] - s[XPROF_MC_CHROMA] - s[XPROF_MC_PREFETCH]) * cyc / inter,
            (double)s[XPROF_FAST_MBS] / frames, s[XPROF_IDCT_LUMA] * cyc / mbs,
            (double)(s[XPROF_IDCT] - s[XPROF_IDCT_LUMA]) * cyc / mbs);
+    if (s[XPROF_HEAD_BYTES] + s[XPROF_RESIDUAL_BYTES]) {
+        /* CABAC: what each part of the stream costs to read, a bit. */
+        const double hb = (double)s[XPROF_HEAD_BYTES], rb = (double)s[XPROF_RESIDUAL_BYTES];
+        printf("    CABAC, a frame: MB headers %.0f bytes in %.2f ms (%.0f cycles a bit), coefficients %.0f bytes in "
+               "%.2f ms (%.0f cycles a bit); %.0f%% of the bytes are coefficients\n",
+               hb / frames, s[XPROF_HEAD] * f, hb > 0 ? s[XPROF_HEAD] * cyc / (hb * 8) : 0, rb / frames,
+               s[XPROF_RESIDUAL] * f, rb > 0 ? s[XPROF_RESIDUAL] * cyc / (rb * 8) : 0, 100.0 * rb / (hb + rb));
+    }
+    if (s[XPROF_HEAD_BYTES] + s[XPROF_RESIDUAL_BYTES]) {
+        /* CABAC: a header's stages, in cycles a macroblock of its kind. */
+        const uint64_t *hp = ff_xenon_head_prof;
+        const double inter_coded = inter - (double)s[XPROF_SKIPPED] > 0 ? inter - (double)s[XPROF_SKIPPED] : 1;
+        printf("    header stages, cycles an inter MB (%.0f a frame): skip flag %.0f, neighbours and type %.0f, "
+               "caches %.0f, prediction %.0f (%.1f motion vectors read), write-back and pattern %.0f. An intra MB: "
+               "%.0f, %.0f, %.0f, %.0f, %.0f\n",
+               inter_coded / frames, hp[XHEAD_SKIPFLAG] * cyc / inter_coded, hp[XHEAD_TYPE] * cyc / inter_coded,
+               hp[XHEAD_CACHES] * cyc / inter_coded, hp[XHEAD_PREDICT] * cyc / inter_coded,
+               (double)hp[XHEAD_MVDS] / inter_coded, hp[XHEAD_WRITEBACK] * cyc / inter_coded,
+               hp[XHEAD_INTRA + XHEAD_SKIPFLAG] * cyc / intra, hp[XHEAD_INTRA + XHEAD_TYPE] * cyc / intra,
+               hp[XHEAD_INTRA + XHEAD_CACHES] * cyc / intra, hp[XHEAD_INTRA + XHEAD_PREDICT] * cyc / intra,
+               hp[XHEAD_INTRA + XHEAD_WRITEBACK] * cyc / intra);
+        /* Motion's time outside the luma and chroma calls: the whole-pixel path's own (it makes no such calls),
+         * and the rest, by the blocks predicted the general way. */
+        const double rest = (double)(s[XPROF_MC] - s[XPROF_MC_LUMA] - s[XPROF_MC_CHROMA] - s[XPROF_MC_PREFETCH]),
+                     fast = s[XPROF_FAST_MBS] ? (double)s[XPROF_FAST_MBS] : 1;
+        printf("    motion outside the calls: the whole-pixel path %.0f cycles a MB it serves (%.2f ms a frame); the "
+               "general path %.0f cycles a block predicted (%.1f blocks an inter MB that isn't whole-pixel, %.2f ms "
+               "a frame; three clock reads of 46 cycles in each)\n",
+               hp[XHEAD_WHOLE] * cyc / fast, hp[XHEAD_WHOLE] * f,
+               hp[XHEAD_MC_CALLS] ? (rest - (double)hp[XHEAD_WHOLE]) * cyc / (double)hp[XHEAD_MC_CALLS] : 0,
+               (double)hp[XHEAD_MC_CALLS] / (inter - fast > 0 ? inter - fast : 1), (rest - (double)hp[XHEAD_WHOLE]) * f);
+    }
     if (used > 1)
         return;
     printf("    slices' start > end after being handed out, ms:");
@@ -541,9 +853,15 @@ static int cmp_u32(const void *a, const void *b)
     return x < y ? -1 : x > y;
 }
 
+/* What the pass just run came to, for the screen (run_passes). */
+static struct {
+    double avg, p95;
+    bool wrong;   /* its pictures' checksum isn't the expected one */
+} last_result;
+
 static void run(const Pass *pass)
 {
-    const Clip *clip = &clips[pass->clip];
+    const Clip *clip = pass->clip == RECORDED ? &recorded : &clips[pass->clip];
     const uint8_t *data = clip->start;
     const uint8_t *end = clip->end;
     xsdk_thread_move(pass->main_hw);
@@ -557,8 +875,9 @@ static void run(const Pass *pass)
     AVPacket *pkt = av_packet_alloc();
     if (!pass->exact)
         ctx->flags2 |= AV_CODEC_FLAG2_FAST;
-    ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
-    ctx->thread_type = FF_THREAD_SLICE;
+    if (!pass->frame_threads)
+        ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;   /* LOW_DELAY would turn frame threads off */
+    ctx->thread_type = pass->frame_threads ? FF_THREAD_FRAME : FF_THREAD_SLICE;
     ctx->thread_count = pass->threads;
     ctx->slices = pass->queue;
     if (pass->skip_deblock)
@@ -575,9 +894,15 @@ static void run(const Pass *pass)
     large_pages = pass->large_pages;
     large_page_blocks = large_page_failures = 0;
     memset(ff_xenon_prof_slice, 0, sizeof ff_xenon_prof_slice);
+    memset(ff_xenon_head_prof, 0, sizeof ff_xenon_head_prof);
+    memset(ff_xenon_mc_hist, 0, sizeof ff_xenon_mc_hist);
+    memset(ff_xenon_mc_chroma_rows, 0, sizeof ff_xenon_mc_chroma_rows);
+    memset(ff_xenon_mc_chroma_calls, 0, sizeof ff_xenon_mc_chroma_calls);
     memset(ff_xenon_prof_main, 0, sizeof ff_xenon_prof_main);
     memset(ff_xenon_mpeg_prof, 0, sizeof ff_xenon_mpeg_prof);
     ff_xenon_prof = pass->prof;
+    memset(ff_xenon_frame_prof_ticks, 0, sizeof ff_xenon_frame_prof_ticks);
+    ff_xenon_frame_prof = pass->waits;
 #endif
     if (avcodec_open2(ctx, codec, NULL) < 0) {
         printf("%-40s  avcodec_open2 failed\n", pass->name);
@@ -590,11 +915,12 @@ static void run(const Pass *pass)
     int frames = 0, gap_count = 0;
     uint32_t sum = 1;
     uint64_t checksum_us = 0;
-    uint64_t first_us = 0, last_us = 0, busy_us = 0;
+    uint64_t first_us = 0, last_us = 0;
     const uint8_t *p = data;
     bool flushing = false;
+    int units = 0;
     for (;;) {
-        if (p < end) {
+        if (p < end && (pass->clip != RECORDED || units++ < RECORDED_FRAMES)) {
             const uint8_t *au_end;
             const uint8_t *au = clip->mpeg2 ? next_mpeg2_picture(p, end, &au_end) : next_access_unit(p, end, &au_end);
             p = au_end;
@@ -619,7 +945,7 @@ static void run(const Pass *pass)
             last_us = t;
             frames++;
             const uint64_t c0 = now_us();
-            for (int pl = 0; pl < 3; pl++) {
+            for (int pl = 0; pl < 3 && !pass->plain; pl++) {
                 const int w = pl ? (frame->width + 1) / 2 : frame->width;
                 const int h = pl ? (frame->height + 1) / 2 : frame->height;
                 for (int y = 0; y < h; y++)
@@ -633,19 +959,32 @@ static void run(const Pass *pass)
                 kept_planes[pl] = frame->data[pl];
             av_frame_unref(frame);
         }
-        busy_us += now_us() - t0;
     }
     qsort(gaps, gap_count, sizeof gaps[0], cmp_u32);
     const double avg = frames ? (last_us - first_us) / 1000.0 / frames : 0;
-    const uint32_t expected = pass->skip_deblock ? clip->checksum_skip
-                              : pass->exact      ? clip->checksum_exact
-                                                 : clip->checksum_fast;
+    uint32_t expected = pass->skip_deblock ? clip->checksum_skip
+                        : pass->exact      ? clip->checksum_exact
+                                           : clip->checksum_fast;
+    if (pass->clip == RECORDED) {   /* the first full pass sets what the rest must match */
+        if (!recorded_checksum && !pass->parse_only && !pass->no_mc && !pass->skip_deblock)
+            recorded_checksum = sum;
+        expected = pass->skip_deblock ? sum : recorded_checksum;
+    }
+    last_result.avg = avg;
+    last_result.p95 = gap_count ? gaps[gap_count * 95 / 100] / 1000.0 : 0;
+    last_result.wrong = !pass->parse_only && !pass->plain && !pass->no_mc && sum != expected;
     printf("%-22s %-26s avg %6.2f ms (%5.1f fps)  p95 %6.2f ms  %08x %s\n", clip->name, pass->name, avg,
            avg > 0 ? 1000.0 / avg : 0, gap_count ? gaps[gap_count * 95 / 100] / 1000.0 : 0, (unsigned)sum,
            pass->parse_only ? "(no picture: parsing alone)"
+           : pass->plain   ? "(not summed: wall-clock time)"
            : pass->no_mc   ? "(no picture: no motion compensation)"
            : sum == expected ? "matches the Mac"
-                             : "MISMATCH");
+                             : pass->clip == RECORDED ? "DIFFERS from the first pass"
+                                                      : "MISMATCH");
+    if (pass->frame_threads && !pass->plain && frames)
+        printf("    by the wall clock %.2f ms a frame: the %.2f ms a frame of checksums are left out of avg, though "
+               "the other threads decoded on meanwhile\n", avg + checksum_us / 1000.0 / frames,
+               checksum_us / 1000.0 / frames);
     ff_h264_mb_hook = NULL;
     ff_h264_skip_mc = 0;
     ff_xenon_chroma_c = 0;
@@ -653,6 +992,18 @@ static void run(const Pass *pass)
     if (pass->large_pages)
         printf("    %u blocks on 64 KB pages, %u refused; a frame's planes at %p %p %p\n", large_page_blocks,
                large_page_failures, kept_planes[0], kept_planes[1], kept_planes[2]);
+    if (pass->waits && frames) {
+        /* Thread time a frame: the wall clock's time a frame times the workers. */
+        const uint32_t *t = ff_xenon_frame_prof_ticks;
+        const double ms = 256.0 / ticks_a_ms / frames, work = t[XFRAME_WORK] * ms, blocked = t[XFRAME_AWAIT] * ms,
+                     helped = t[XFRAME_HELP] * ms, idle = t[XFRAME_IDLE] * ms, all = avg * pass->threads;
+        printf("    %d workers, ms of their time a frame: %.1f in all = %.1f decoding + %.1f filtering the picture "
+               "before for it (%.1f rows a frame) + %.1f blocked on it (%.1f waits a frame) + %.1f waiting for a "
+               "frame + %.1f unaccounted\n",
+               pass->threads, all, work - blocked - helped, helped, (double)t[XFRAME_HELPS] / frames, blocked,
+               (double)t[XFRAME_AWAITS] / frames, idle, all - work - idle);
+        ff_xenon_frame_prof = 0;
+    }
     if (pass->prof && clip->mpeg2)
         print_mpeg2_profile(frames, avg);
     else if (pass->prof)
@@ -661,7 +1012,6 @@ static void run(const Pass *pass)
     large_pages = false;
 #endif
     fflush(stdout);
-    (void)busy_us;
     av_packet_free(&pkt);
     av_frame_free(&frame);
     avcodec_free_context(&ctx);
@@ -962,13 +1312,428 @@ static void instruction_costs(void)
 }
 #endif
 
+#ifdef DECBENCH_VMX
+/* ---- the test's progress on the TV ----
+ * A list of passes run one after another, with a text screen in the dev launcher's style: each pass waiting,
+ * running or done with its result and a bar as long as its time, the best one marked, how many are left and about
+ * how long they take. The screen is drawn between passes only and stands still while one runs, so the drawing costs
+ * the decoder nothing. If the screen can't be opened the passes run without it, as before. */
+enum {
+    TUI_MAX = 16, TUI_WAITING = 0, TUI_RUNNING, TUI_DONE,
+    TUI_LEFT = 4, TUI_WIDTH = 120, TUI_NAME = 9, TUI_MS = 40, TUI_FPS = 52, TUI_P95 = 63, TUI_BAR = 75, TUI_BAR_CELLS = 30,
+    TUI_NOTE = 107,
+    TUI_BACK = 0xFF0F1318, TUI_BORDER = 0xFF39434E, TUI_TEXT = 0xFFE6EAEE, TUI_DIM = 0xFF8994A0, TUI_FAINT = 0xFF4A545F,
+    TUI_TITLE = 0xFFFFFFFF, TUI_ACCENT = 0xFFFF8A1E, TUI_GOOD = 0xFF4CC38A, TUI_BAD = 0xFFE5534B,
+};
+static struct {
+    bool on;
+    uint32_t width, height;
+    const char *title;
+    const Pass *passes;
+    int count;
+    struct {
+        int state;
+        double avg, p95, seconds;
+        bool wrong;
+    } rows[TUI_MAX];
+    uint64_t start_us;
+} tui;
+
+static void tui_put(int col, int row, uint32_t argb, const char *text)
+{
+    xsdk_text_draw(col * XSDK_TEXT_CELL_WIDTH, row * XSDK_TEXT_CELL_HEIGHT, 1, argb, text);
+}
+
+static void tui_repeat(int col, int row, int cells, uint32_t argb, const char *ch)
+{
+    char line[128 * 3 + 1];
+    const size_t n = strlen(ch);
+    size_t at = 0;
+    for (int i = 0; i < cells && at + n < sizeof line; i++, at += n)
+        memcpy(&line[at], ch, n);
+    line[at] = 0;
+    tui_put(col, row, argb, line);
+}
+
+static void tui_box(int col, int row, int w, int h, const char *title)
+{
+    char label[64];
+    snprintf(label, sizeof label, " %s ", title);
+    const int gap = (int)strlen(title) + 2;
+    tui_repeat(col + 1, row, 1, TUI_BORDER, "─");
+    tui_repeat(col + 2 + gap, row, w - 3 - gap, TUI_BORDER, "─");
+    tui_repeat(col + 1, row + h - 1, w - 2, TUI_BORDER, "─");
+    tui_put(col, row, TUI_BORDER, "┌");
+    tui_put(col + w - 1, row, TUI_BORDER, "┐");
+    tui_put(col, row + h - 1, TUI_BORDER, "└");
+    tui_put(col + w - 1, row + h - 1, TUI_BORDER, "┘");
+    for (int i = 1; i < h - 1; i++) {
+        tui_put(col, row + i, TUI_BORDER, "│");
+        tui_put(col + w - 1, row + i, TUI_BORDER, "│");
+    }
+    tui_put(col + 2, row, TUI_ACCENT, label);
+}
+
+/* The whole screen, once: shown until the next call. status is the line under the list. */
+static void tui_draw(const char *status)
+{
+    uint32_t address;
+    if (!tui.on || !NT_SUCCESS(xsdk_present_begin(&address, 2000)))
+        return;
+    xsdk_gpu_set_target(tui.width, tui.height);
+    char text[160];
+    xsdk_text_draw(TUI_LEFT * XSDK_TEXT_CELL_WIDTH, 1 * XSDK_TEXT_CELL_HEIGHT, 2, TUI_TITLE, "decbench");
+    tui_put(TUI_LEFT + 18, 2, TUI_ACCENT, tui.title);
+    tui_put(TUI_LEFT + TUI_WIDTH - 27, 2, TUI_DIM, "build " __DATE__ " " __TIME__);
+
+    int done = 0, best = -1;
+    double longest = 0, spent = 0;
+    for (int i = 0; i < tui.count; i++) {
+        if (tui.rows[i].state != TUI_DONE)
+            continue;
+        done++;
+        spent += tui.rows[i].seconds;
+        longest = tui.rows[i].avg > longest ? tui.rows[i].avg : longest;
+        if (!tui.rows[i].wrong && (best < 0 || tui.rows[i].avg < tui.rows[best].avg))
+            best = i;
+    }
+    const int top = 5;
+    tui_box(TUI_LEFT, top, TUI_WIDTH, tui.count + 4, "Passes");
+    tui_put(TUI_LEFT + TUI_MS + 1, top + 1, TUI_FAINT, "a frame");
+    tui_put(TUI_LEFT + TUI_FPS + 1, top + 1, TUI_FAINT, "rate");
+    tui_put(TUI_LEFT + TUI_P95, top + 1, TUI_FAINT, "slow frames");
+    tui_put(TUI_LEFT + TUI_BAR, top + 1, TUI_FAINT, "time a frame (shorter is better)");
+    for (int i = 0; i < tui.count; i++) {
+        const int row = top + 2 + i, state = tui.rows[i].state;
+        const uint32_t colour = state == TUI_WAITING ? TUI_FAINT : state == TUI_RUNNING ? TUI_ACCENT
+                                : tui.rows[i].wrong ? TUI_BAD : i == best ? TUI_GOOD : TUI_TEXT;
+        tui_put(TUI_LEFT + 3, row, colour, state == TUI_WAITING ? "○" : state == TUI_RUNNING ? "▶" : "●");
+        snprintf(text, sizeof text, "%2d  %.28s", i + 1, tui.passes[i].name);
+        tui_put(TUI_LEFT + 5, row, colour, text);
+        if (state == TUI_RUNNING) {
+            tui_put(TUI_LEFT + TUI_MS, row, TUI_ACCENT, "running\xE2\x80\xA6");
+            tui_repeat(TUI_LEFT + TUI_BAR, row, TUI_BAR_CELLS, TUI_FAINT, "░");
+        } else if (state == TUI_DONE) {
+            snprintf(text, sizeof text, "%6.2f ms", tui.rows[i].avg);
+            tui_put(TUI_LEFT + TUI_MS, row, colour, text);
+            snprintf(text, sizeof text, "%5.1f fps", tui.rows[i].avg > 0 ? 1000.0 / tui.rows[i].avg : 0.0);
+            tui_put(TUI_LEFT + TUI_FPS, row, colour, text);
+            snprintf(text, sizeof text, "p95 %5.1f", tui.rows[i].p95);
+            tui_put(TUI_LEFT + TUI_P95, row, TUI_DIM, text);
+            int cells = longest > 0 ? (int)(tui.rows[i].avg / longest * TUI_BAR_CELLS + 0.5) : 0;
+            cells = cells < 1 ? 1 : cells;
+            tui_repeat(TUI_LEFT + TUI_BAR, row, cells, i == best ? TUI_GOOD : TUI_DIM, "█");
+            tui_put(TUI_LEFT + TUI_NOTE, row, colour,
+                    tui.rows[i].wrong ? "WRONG PICTURE" : i == best ? "best" : "");
+        }
+    }
+
+    /* How far along: a cell or two a pass, and about how long the rest take, by the passes done so far. */
+    const int row = top + tui.count + 5, cells = TUI_WIDTH - 4, filled = tui.count ? cells * done / tui.count : 0;
+    tui_repeat(TUI_LEFT + 2, row, filled, TUI_ACCENT, "█");
+    tui_repeat(TUI_LEFT + 2 + filled, row, cells - filled, TUI_FAINT, "░");
+    if (done < tui.count && done > 0)
+        snprintf(text, sizeof text, "%d of %d passes done  ·  about %d s left", done, tui.count,
+                 (int)(spent / done * (tui.count - done) + 0.5));
+    else
+        snprintf(text, sizeof text, "%d of %d passes done", done, tui.count);
+    tui_put(TUI_LEFT + 2, row + 1, TUI_TEXT, text);
+    tui_put(TUI_LEFT + 2, row + 3, status ? TUI_ACCENT : TUI_DIM, status ? status
+            : "The screen stands still while a pass runs, so drawing it costs the decoder nothing.");
+    tui_put(TUI_LEFT + 2, row + 4, TUI_DIM, "The results go to the Mac when the launcher is back.");
+    xsdk_gpu_resolve(address, tui.width, tui.height, TUI_BACK);
+    xsdk_present_end();
+}
+
+static void run_passes(const char *title, const Pass *passes, int count)
+{
+    memset(&tui, 0, sizeof tui);
+    tui.title = title;
+    tui.passes = passes;
+    tui.count = count < TUI_MAX ? count : TUI_MAX;
+    const bool gpu = NT_SUCCESS(xsdk_gpu_open());
+    const bool font = gpu && NT_SUCCESS(xsdk_text_open());
+    tui.on = font && NT_SUCCESS(xsdk_present_open(XSDK_DISPLAY_720P, 2, 1, &tui.width, &tui.height));
+    printf("screen: %s\n\n", tui.on ? "the passes' progress is on the TV" : "could not be opened; running without");
+    fflush(stdout);
+    for (int i = 0; i < count; i++) {
+        if (i < TUI_MAX)
+            tui.rows[i].state = TUI_RUNNING;
+        tui_draw(NULL);
+        tui_draw(NULL);   /* both of the screen's buffers */
+        const uint64_t t0 = now_us();
+        run(&passes[i]);
+        if (i < TUI_MAX) {
+            tui.rows[i].state = TUI_DONE;
+            tui.rows[i].avg = last_result.avg;
+            tui.rows[i].p95 = last_result.p95;
+            tui.rows[i].wrong = last_result.wrong;
+            tui.rows[i].seconds = (double)(now_us() - t0) / 1e6;
+        }
+    }
+    for (int left = 8; left > 0 && tui.on; left--) {   /* time to read the list */
+        char status[80];
+        snprintf(status, sizeof status, "Done. Back to the launcher in %d s.", left);
+        tui_draw(status);
+        xsdk_thread_sleep(1000);
+    }
+    if (tui.on)
+        xsdk_present_close();
+    if (font)
+        xsdk_text_close();
+    if (gpu)
+        xsdk_gpu_close();
+    tui.on = false;
+}
+#endif
+
+#ifdef DECBENCH_VMX
+/* "airplay mc": every motion compensation function timed alone (mc_passes above says why). */
+typedef void (*QpelFn)(uint8_t *dst, const uint8_t *src, ptrdiff_t stride);
+typedef void (*ChromaMcFn)(uint8_t *dst, const uint8_t *src, ptrdiff_t stride, int h, int x, int y);
+/* libavcodec/h264qpel.h and h264chroma.h */
+typedef struct {
+    QpelFn put[4][16], avg[4][16];
+} QpelTables;
+typedef struct {
+    ChromaMcFn put[4], avg[4];
+} ChromaTables;
+void ff_h264qpel_init(QpelTables *c, int bit_depth);
+void ff_h264chroma_init(ChromaTables *c, int bit_depth);
+
+static void mc_costs(int frames)
+{
+    enum { PITCH = 2304, ROWS = 40, CALLS = 3000 };
+    static uint8_t src[PITCH * ROWS + 256] __attribute__((aligned(128)));
+    static uint8_t dst[PITCH * ROWS + 256] __attribute__((aligned(128)));
+    static QpelTables qpel;
+    static ChromaTables chroma;
+    const double cyc = 3200000.0 / ticks_a_ms, per_frame = frames > 0 ? 1.0 / frames : 0;
+    uint32_t seed = 7;
+    for (unsigned i = 0; i < sizeof src; i++) {
+        seed = seed * 1664525u + 1013904223u;
+        src[i] = (uint8_t)(seed >> 24);
+    }
+    ff_h264qpel_init(&qpel, 8);
+    ff_h264chroma_init(&chroma, 8);
+    printf("    motion compensation's functions alone, rows %d bytes apart, all in the cache:\n", PITCH);
+    double luma_total = 0, luma_calls_total = 0;
+    for (int size = 0; size < 3; size++) {
+        const int w = 16 >> size;
+        double size_cycles = 0, size_calls = 0;
+        printf("      luma %2dx%-2d  cycles a call (x across, y down):", w, w);
+        for (int xy = 0; xy < 16; xy++) {
+            const QpelFn fn = qpel.put[size][xy];
+            /* The source moves a byte a call, so every alignment of it is met; the destination by block widths. */
+            const uint64_t t0 = __builtin_ppc_get_timebase();
+            for (int i = 0; i < CALLS; i++)
+                fn(dst + 4 * PITCH + 64 + w * (i & 3), src + 8 * PITCH + 64 + (i & 15), PITCH);
+            const double c = (double)(__builtin_ppc_get_timebase() - t0) * cyc / CALLS;
+            const double calls = (double)ff_xenon_mc_hist[size][xy] * per_frame;
+            printf("%s %4.0f", xy % 4 == 0 && xy ? " |" : "", c);
+            size_cycles += c * calls;
+            size_calls += calls;
+        }
+        printf("\n      luma %2dx%-2d  calls a frame:                     ", w, w);
+        for (int xy = 0; xy < 16; xy++)
+            printf("%s %4.0f", xy % 4 == 0 && xy ? " |" : "", (double)ff_xenon_mc_hist[size][xy] * per_frame);
+        printf("\n      luma %2dx%-2d  %.0f calls a frame, %.2f ms of arithmetic (%.0f cycles a call on average)\n", w, w,
+               size_calls, size_cycles / 3200000.0, size_calls > 0 ? size_cycles / size_calls : 0);
+        luma_total += size_cycles;
+        luma_calls_total += size_calls;
+    }
+    double chroma_total = 0;
+    for (int wide = 0; wide < 3; wide++) {
+        const int w = 8 >> wide;
+        double width_cycles = 0, width_calls = 0;
+        printf("      chroma %d wide: ", w);
+        for (int kind = 0; kind < 4; kind++) {
+            const ChromaMcFn fn = chroma.put[wide];
+            const int x = kind & 1 ? 3 : 0, y = kind & 2 ? 5 : 0;
+            double c[2];
+            /* At the block's own height and at half of it: a call's fixed part and its rows' apart. */
+            for (int half = 0; half < 2; half++) {
+                const int h = half ? (w > 2 ? w / 2 : 2) : (w > 2 ? w : 4);
+                const uint64_t t0 = __builtin_ppc_get_timebase();
+                for (int i = 0; i < CALLS; i++)
+                    fn(dst + 4 * PITCH + 64 + w * (i & 3), src + 8 * PITCH + 64 + (i & 15), PITCH, h, x, y);
+                c[half] = (double)(__builtin_ppc_get_timebase() - t0) * cyc / CALLS;
+            }
+            const int h_full = w > 2 ? w : 4, h_half = w > 2 ? w / 2 : 2;
+            const double a_row = (c[0] - c[1]) / (h_full - h_half), fixed = c[0] - a_row * h_full;
+            const double calls = (double)ff_xenon_mc_chroma_calls[wide][kind] * per_frame;
+            const double rows = (double)ff_xenon_mc_chroma_rows[wide][kind] * per_frame;
+            printf("%s%s %.0f cycles at %d rows, %.0f at %d (%.0f calls a frame)", kind ? "; " : "",
+                   kind == 0 ? "whole" : kind == 1 ? "across" : kind == 2 ? "down" : "both", c[0], h_full, c[1], h_half,
+                   calls);
+            width_cycles += fixed * calls + a_row * rows;
+            width_calls += calls;
+        }
+        printf("\n      chroma %d wide: %.0f calls a frame, %.2f ms of arithmetic\n", w, width_calls,
+               width_cycles / 3200000.0);
+        chroma_total += width_cycles;
+    }
+    {
+        /* The same functions called in turn instead of one 3000 times over: each call then finds its code out of
+         * the instruction cache (32 KB; the luma functions together are several times that), as in the decoder,
+         * where the stream picks among them evenly. The pixels stay in the cache as before. */
+        double hot[3] = { 0 }, turn[3] = { 0 };
+        for (int size = 0; size < 3; size++) {
+            const int w = 16 >> size;
+            for (int xy = 0; xy < 16; xy++) {
+                const QpelFn fn = qpel.put[size][xy];
+                const uint64_t t0 = __builtin_ppc_get_timebase();
+                for (int i = 0; i < 480; i++)
+                    fn(dst + 4 * PITCH + 64 + w * (i & 3), src + 8 * PITCH + 64 + (i & 15), PITCH);
+                hot[size] += (double)(__builtin_ppc_get_timebase() - t0) * cyc / (480 * 16);
+            }
+            const uint64_t t0 = __builtin_ppc_get_timebase();
+            for (int i = 0; i < 480 * 16; i++)
+                qpel.put[size][(i * 7) & 15](dst + 4 * PITCH + 64 + w * (i & 3), src + 8 * PITCH + 64 + (i & 15), PITCH);
+            turn[size] = (double)(__builtin_ppc_get_timebase() - t0) * cyc / (480 * 16);
+        }
+        /* All three sizes and chroma in turn, as a frame of small partitions goes. */
+        const uint64_t t0 = __builtin_ppc_get_timebase();
+        int calls = 0;
+        for (int i = 0; i < 4000; i++) {
+            const int size = 1 + (i & 1), w = 16 >> size, xy = (i * 7) & 15;
+            qpel.put[size][xy](dst + 4 * PITCH + 64 + w * (i & 3), src + 8 * PITCH + 64 + (i & 15), PITCH);
+            chroma.put[size](dst + 30 * PITCH + 64, src + 30 * PITCH + 64 + (i & 15), PITCH, w / 2, xy & 3, xy >> 2);
+            chroma.put[size](dst + 30 * PITCH + 128, src + 30 * PITCH + 64 + (i & 15), PITCH, w / 2, xy & 3, xy >> 2);
+            calls += 3;
+        }
+        const double mixed = (double)(__builtin_ppc_get_timebase() - t0) * cyc / calls;
+        printf("    one function many times against the sixteen of a size in turn, cycles a call on average: 16x16 "
+               "%.0f and %.0f, 8x8 %.0f and %.0f, 4x4 %.0f and %.0f; 8x8, 4x4 and their chroma all in turn: %.0f a "
+               "call\n", hot[0], turn[0], hot[1], turn[1], hot[2], turn[2], mixed);
+    }
+    printf("    the arithmetic alone, a frame: luma %.2f ms in %.0f calls, chroma %.2f ms; the profile above has what "
+           "the same calls take in the decoder (motion's luma and chroma), 46 cycles of clock reading in each\n\n",
+           luma_total / 3200000.0, luma_calls_total, chroma_total / 3200000.0);
+    fflush(stdout);
+}
+#endif
+
+#ifdef DECBENCH_VMX
+/* MPEG-2's block copies alone (hpeldsp: whole-pixel and the three half-pixel cases, 16 and 8 wide), on rows that
+ * stay in the cache at the app's pitch: against the profile's "motion, cycles an inter MB" (a 16x16 block and two
+ * 8x8 ones) it says how much of motion compensation is these functions and how much what calls them. */
+typedef void (*HpelFn)(uint8_t *block, const uint8_t *pixels, ptrdiff_t line_size, int h);
+typedef struct {
+    HpelFn put[4][4], avg[4][4], put_no_rnd[4][4], avg_no_rnd[4];
+} HpelTables;   /* libavcodec/hpeldsp.h */
+void ff_hpeldsp_init(HpelTables *c, int flags);
+
+static void hpel_costs(void)
+{
+    enum { PITCH = 2304, ROWS = 40, CALLS = 20000 };
+    static uint8_t src[PITCH * ROWS + 256] __attribute__((aligned(128)));
+    static uint8_t dst[PITCH * ROWS + 256] __attribute__((aligned(128)));
+    static HpelTables hpel;
+    static const char *const kinds[4] = { "whole", "half across", "half down", "both" };
+    const double cyc = 3200000.0 / ticks_a_ms;
+    extern int ff_xenon_tune;
+    const int tune = ff_xenon_tune;
+    ff_xenon_tune = 8 | 32 | 64 | 128 | 768 | 1024 | 2048 | 4096;   /* the vector copies */
+    ff_hpeldsp_init(&hpel, 0);
+    ff_xenon_tune = tune;
+    printf("MPEG-2's block copies alone, cycles a call:");
+    for (int size = 0; size < 2; size++)
+        for (int kind = 0; kind < 4; kind++) {
+            const int w = 16 >> size;
+            const uint64_t t0 = __builtin_ppc_get_timebase();
+            for (int i = 0; i < CALLS; i++)
+                hpel.put[size][kind](dst + 4 * PITCH + 64 + w * (i & 3), src + 8 * PITCH + 64 + (i & 15), PITCH, w);
+            printf("%s %dx%d %s %.0f", size || kind ? "," : "", w, w, kinds[kind],
+                   (double)(__builtin_ppc_get_timebase() - t0) * cyc / CALLS);
+        }
+    printf("\n\n");
+    fflush(stdout);
+}
+
+/* "tune idct8": the 8x8 transform alone on a block that stays in the cache, FFmpeg's way and the new one, at both
+ * of a block's places in a 16-byte row. */
+void ff_h264_xenon_idct8_bench(uint8_t *dst, int16_t *dct, int stride);
+
+static void idct8_costs(void)
+{
+    enum { PITCH = 2304, CALLS = 20000 };
+    static uint8_t dst[PITCH * 24 + 256] __attribute__((aligned(128)));
+    static int16_t block[64] __attribute__((aligned(16)));
+    const double cyc = 3200000.0 / ticks_a_ms;
+    extern int ff_xenon_tune;
+    const int tune = ff_xenon_tune;
+    memset(dst, 128, sizeof dst);
+    printf("the 8x8 transform alone, cycles a call (a block at a multiple of 16, then 8 bytes on):");
+    for (int way = 0; way < 2; way++) {
+        ff_xenon_tune = way ? tune | 0x8000000 : tune & ~0x8000000;
+        for (int at = 0; at < 16; at += 8) {
+            const uint64_t t0 = __builtin_ppc_get_timebase();
+            for (int i = 0; i < CALLS; i++) {
+                block[0] = (int16_t)(64 + (i & 63));   /* the transform clears the block: a few coefficients each time */
+                block[1] = 40;
+                block[8] = -24;
+                block[18] = 16;
+                ff_h264_xenon_idct8_bench(dst + 4 * PITCH + 64 + at, block, PITCH);
+            }
+            printf(" %s %.0f", way ? (at ? "" : "; rows stored once") : (at ? "" : "FFmpeg's"),
+                   (double)(__builtin_ppc_get_timebase() - t0) * cyc / CALLS);
+        }
+    }
+    ff_xenon_tune = tune;
+    printf("\n\n");
+    fflush(stdout);
+}
+
+/* "airplay kernels": the macroblock deblocking kernels alone (h264_loopfilter.c, ff_h264_xenon_deblock_bench), each
+ * on a macroblock that stays in the cache, with the app's row pitch. Their cycles against their instruction counts
+ * say whether the vector code runs as fast as it is short. */
+int ff_h264_xenon_deblock_bench(int kernel, uint8_t *y, uint8_t *cb, uint8_t *cr, ptrdiff_t stride);
+
+static void kernel_costs(void)
+{
+    enum { PITCH = 2304, ROWS = 40, CALLS = 20000 };
+    static uint8_t y[PITCH * ROWS + 256] __attribute__((aligned(128)));
+    static uint8_t cb[PITCH * ROWS + 256] __attribute__((aligned(128)));
+    static uint8_t cr[PITCH * ROWS + 256] __attribute__((aligned(128)));
+    static const char *const names[] = {
+        "luma V 10", "luma V 20", "luma V 01", "luma V 11", "luma V 21", "luma V 02", "luma V 12", "luma V 22",
+        "luma H 10", "luma H 20", "luma H 01", "luma H 11", "luma H 21", "luma H 02", "luma H 12", "luma H 22",
+        "chroma V 10", "chroma V 20", "chroma V 01", "chroma V 11", "chroma V 21",
+        "chroma H 10", "chroma H 20", "chroma H 01", "chroma H 11", "chroma H 21",
+        "16 rows to columns and back", "a call that does nothing", "one luma filter, 6 rows in 4 out",
+    };
+    const double cyc = 3200000.0 / ticks_a_ms;
+    uint32_t seed = 11;
+    /* A slow drift, so the filters have work (their time doesn't depend on it: no branches on pixels). */
+    for (unsigned i = 0; i < sizeof y; i++) {
+        seed = seed * 1664525u + 1013904223u;
+        y[i] = cb[i] = cr[i] = (uint8_t)(120 + (seed >> 29));
+    }
+    printf("deblocking kernels alone, cycles a call (first digit: the macroblock's own edge, 0 none, 1 normal, 2 "
+           "strong; second: edges inside, 0 none, 1 the middle one, 2 all):\n");
+    for (int k = 0; ; k++) {
+        uint8_t *const py = y + 8 * PITCH + 64, *const pb = cb + 8 * PITCH + 64, *const pr = cr + 8 * PITCH + 64;
+        if (!ff_h264_xenon_deblock_bench(k, py, pb, pr, PITCH))
+            break;
+        const uint64_t t0 = __builtin_ppc_get_timebase();
+        for (int i = 0; i < CALLS; i++)
+            ff_h264_xenon_deblock_bench(k, py + 16 * (i & 1), pb + 8 * (i & 1), pr + 8 * (i & 1), PITCH);
+        printf("  %-34s %6.0f\n", k < (int)(sizeof names / sizeof names[0]) ? names[k] : "?",
+               (double)(__builtin_ppc_get_timebase() - t0) * cyc / CALLS);
+    }
+    printf("\n");
+    fflush(stdout);
+}
+#endif
+
 int main(void)
 {
     printf("decbench (%s): 1080p, P frames only, 6 slices unless said, 6 threads, 60 frames a clip\n", DECBENCH_FLAVOUR);
     printf("30 fps needs 33.3 ms a frame, 60 fps 16.7 ms\n\n");
     fflush(stdout);
 #ifdef DECBENCH_VMX
-    if (strstr(devreturn_args(), "tune")) {
+    if (strstr(devreturn_args(), "tune") || strstr(devreturn_args(), "airplay")) {
         /* The timebase's rate, and what reading it costs (the profile reads it up to six times a macroblock). */
         const uint64_t us0 = now_us(), tb0 = __builtin_ppc_get_timebase();
         while (now_us() - us0 < 200000)
@@ -981,11 +1746,80 @@ int main(void)
             acc += __builtin_ppc_get_timebase();
         printf("timebase: %.0f ticks a ms; reading it takes %.0f cycles [%08x]\n\n", ticks_a_ms,
                (double)(now_us() - r0) * 3200.0 / READS, (unsigned)acc);
+        if (strstr(devreturn_args(), "kernels")) {
+            kernel_costs();
+            mc_costs(0);
+            printf("\ndecbench airplay done\n");
+            fflush(stdout);
+            devreturn();
+            return 0;
+        }
+        if (strstr(devreturn_args(), "airplay")) {
+            const bool loaded = load_recording();
+            if (loaded && strstr(devreturn_args(), "memory"))
+                run_passes("AirPlay: waiting for memory", memory_passes,
+                           (int)(sizeof memory_passes / sizeof memory_passes[0]));
+            else if (loaded && strstr(devreturn_args(), "mc")) {
+                run_passes("AirPlay: motion compensation, call by call", mc_passes,
+                           (int)(sizeof mc_passes / sizeof mc_passes[0]));
+                mc_costs((int)ff_xenon_prof_main[XPROF_MAIN_FRAMES]);
+            } else if (loaded && strstr(devreturn_args(), "deblock"))
+                run_passes("Deblocking: a macroblock at a time", deblock_passes,
+                           (int)(sizeof deblock_passes / sizeof deblock_passes[0]));
+            else if (loaded && strstr(devreturn_args(), "head"))
+                run_passes("AirPlay: one thread, the decoder's parts", head_passes,
+                           (int)(sizeof head_passes / sizeof head_passes[0]));
+            else if (loaded && strstr(devreturn_args(), "xdbk"))
+                run_passes("AirPlay: cross-thread deblocking", xdbk_passes,
+                           (int)(sizeof xdbk_passes / sizeof xdbk_passes[0]));
+            else if (loaded && strstr(devreturn_args(), "blocked"))
+                run_passes("AirPlay: the workers' time blocked on the picture before", blocked_passes,
+                           (int)(sizeof blocked_passes / sizeof blocked_passes[0]));
+            else if (loaded && strstr(devreturn_args(), "profile"))
+                run_passes("AirPlay: where the workers' time and CABAC's go", profile_passes,
+                           (int)(sizeof profile_passes / sizeof profile_passes[0]));
+            else if (loaded && strstr(devreturn_args(), "threads"))
+                run_passes("AirPlay: how many frame threads, and where", thread_passes,
+                           (int)(sizeof thread_passes / sizeof thread_passes[0]));
+            else if (loaded)
+                run_passes("AirPlay: the decoder's parts on the recorded clip", airplay_passes,
+                           (int)(sizeof airplay_passes / sizeof airplay_passes[0]));
+            printf("\ndecbench airplay done\n");
+            fflush(stdout);
+            devreturn();
+            return 0;
+        }
         instruction_costs();
         if (strstr(devreturn_args(), "memory"))
             memory_tests();
-        if (strstr(devreturn_args(), "mpeg2"))
+        if (strstr(devreturn_args(), "idct8")) {
+            idct8_costs();
+            run_passes("8x8 transform and calm macroblocks", idct8_passes,
+                       (int)(sizeof idct8_passes / sizeof idct8_passes[0]));
+            printf("\ndecbench tune done\n");
+            fflush(stdout);
+            devreturn();
+            return 0;
+        }
+        if (strstr(devreturn_args(), "order")) {
+            run_passes("Slices: largest first", order_passes, (int)(sizeof order_passes / sizeof order_passes[0]));
+            printf("\ndecbench tune done\n");
+            fflush(stdout);
+            devreturn();
+            return 0;
+        }
+        if (strstr(devreturn_args(), "direct")) {
+            for (unsigned i = 0; i < sizeof mpeg2_direct_passes / sizeof mpeg2_direct_passes[0]; i++)
+                run(&mpeg2_direct_passes[i]);
+            printf("\ndecbench tune done\n");
+            fflush(stdout);
+            devreturn();
+            return 0;
+        }
+        if (strstr(devreturn_args(), "mpeg2")) {
             mpeg2_costs();
+            hpel_costs();
+        }
         if (strstr(devreturn_args(), "mpeg2"))
             for (unsigned i = 0; i < sizeof mpeg2_passes / sizeof mpeg2_passes[0]; i++)
                 run(&mpeg2_passes[i]);

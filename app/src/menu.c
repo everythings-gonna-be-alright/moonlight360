@@ -1,5 +1,7 @@
 #include "menu.h"
 
+#include "airplay.h"
+
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -17,6 +19,12 @@
 #include "ui.h"
 #include "uisound.h"
 #include "xsdk/xam.h"
+
+/* The AirPlay Resolution setting's name (config.h, airplay_width). */
+static const char *airplay_picture_name(const Config *config)
+{
+    return config->airplay_height == 720 ? "720" : config->airplay_width == 1920 ? "1920" : "1440";
+}
 
 /* Every setting, by id. */
 enum {
@@ -51,6 +59,11 @@ enum {
     ITEM_LOOK,     /* Fresh or Classic (config.h LOOK_*) */
     ITEM_PLAY_PICTURE,   /* Fresh's Play: the app's cover or the moon */
     ITEM_FORGET,         /* Fresh's PC: forget the PC (A held; menu_fresh.inc) */
+    ITEM_AIRPLAY,        /* the AirPlay receiver on or off */
+    ITEM_AIRPLAY_NAME,   /* what phones see (typed) */
+    ITEM_AIRPLAY_PICTURE,/* 1080p or 720p offered */
+    ITEM_AIRPLAY_FPS,    /* 60 or 30 */
+    ITEM_AIRPLAY_DELAY,  /* the phone's sound held back to meet the picture */
     ITEMS,
 };
 
@@ -62,7 +75,7 @@ enum {
     TAB_ABOUT,   /* no rows: what the app is and its credits */
     TABS,
     TAB_ITEMS_MAX = 10,
-    TABS_MAX = 8,   /* the most tabs a look has: Fresh's Play, five Settings sections and About */
+    TABS_MAX = 9,   /* the most tabs a look has: Fresh's Play, seven Settings sections and About */
 };
 
 enum {
@@ -106,14 +119,15 @@ static const Tab classic_tabs[TABS] = {
     { "Play", 3, { ITEM_CONNECT, ITEM_APP, ITEM_HOST } },
     { "Video", 9, { ITEM_RESOLUTION, ITEM_FPS, ITEM_BITRATE, ITEM_CODEC, ITEM_LOW_LATENCY, ITEM_FAST_DECODE,
                    ITEM_STATS, ITEM_HUD_CORNER, ITEM_HUD_SIZE } },
-    { "Network", 4, { ITEM_WAKE, ITEM_AUDIO_PACKETS, ITEM_PACKET_SIZE, ITEM_SLICES } },
+    { "Network", 9, { ITEM_WAKE, ITEM_AUDIO_PACKETS, ITEM_PACKET_SIZE, ITEM_SLICES, ITEM_AIRPLAY, ITEM_AIRPLAY_NAME,
+                      ITEM_AIRPLAY_PICTURE, ITEM_AIRPLAY_FPS, ITEM_AIRPLAY_DELAY } },
     { "Other", 10, { ITEM_AUTO_RESUME, ITEM_SHOW_RECENT, ITEM_MENU_COMBO, ITEM_AUDIO_ON_HOST, ITEM_SOUNDS, ITEM_RUMBLE,
                      ITEM_LOOK, ITEM_THEME, ITEM_VIDEO_TEST, ITEM_LOGGING } },
     { "About", 0, { 0 } },
 };
 
 /* Fresh: Play, Settings (its sections, chosen from a list at the left) and About (menu_fresh.inc). */
-enum { FRESH_TABS = 8, FRESH_ABOUT = 7 };
+enum { FRESH_TABS = 9, FRESH_ABOUT = 8 };
 static const Tab fresh_tabs[FRESH_TABS] = {
     { "Play", 1, { ITEM_CONNECT } },
     { "Quality", 6, { ITEM_RESOLUTION, ITEM_FPS, ITEM_BITRATE, ITEM_CODEC, ITEM_LOW_LATENCY, ITEM_FAST_DECODE } },
@@ -122,6 +136,7 @@ static const Tab fresh_tabs[FRESH_TABS] = {
     { "Sound", 3, { ITEM_AUDIO_ON_HOST, ITEM_SOUNDS, ITEM_AUDIO_PACKETS } },
     { "Look", 7, { ITEM_LOOK, ITEM_PLAY_PICTURE, ITEM_THEME, ITEM_SHOW_RECENT, ITEM_STATS, ITEM_HUD_CORNER,
                    ITEM_HUD_SIZE } },
+    { "AirPlay", 5, { ITEM_AIRPLAY, ITEM_AIRPLAY_NAME, ITEM_AIRPLAY_PICTURE, ITEM_AIRPLAY_FPS, ITEM_AIRPLAY_DELAY } },
     { "Advanced", 4, { ITEM_PACKET_SIZE, ITEM_SLICES, ITEM_VIDEO_TEST, ITEM_LOGGING } },
     { "About", 0, { 0 } },
 };
@@ -300,7 +315,7 @@ static bool is_toggle(int item)
 {
     return item == ITEM_FAST_DECODE || item == ITEM_LOW_LATENCY || item == ITEM_DECODE ||
            item == ITEM_DRAW || item == ITEM_LOGGING || item == ITEM_SOUNDS || item == ITEM_AUTO_RESUME ||
-           item == ITEM_RUMBLE || item == ITEM_WAKE || item == ITEM_SHOW_RECENT;
+           item == ITEM_RUMBLE || item == ITEM_WAKE || item == ITEM_SHOW_RECENT || item == ITEM_AIRPLAY;
 }
 
 static void change(int item, int step)
@@ -372,6 +387,29 @@ static void change(int item, int step)
     case ITEM_SHOW_RECENT:
         config->show_recent = !config->show_recent;
         break;
+    case ITEM_AIRPLAY:
+        config->airplay = !config->airplay;
+        break;
+    case ITEM_AIRPLAY_PICTURE:
+        /* 1440, 1920, 720, and round. */
+        if (config->airplay_height == 720) {
+            config->airplay_width = 1440;
+            config->airplay_height = 1080;
+        } else if (config->airplay_width == 1920) {
+            config->airplay_width = 1280;
+            config->airplay_height = 720;
+        } else {
+            config->airplay_width = 1920;
+        }
+        break;
+    case ITEM_AIRPLAY_FPS:
+        config->airplay_fps = config->airplay_fps == 60 ? 30 : 60;
+        break;
+    case ITEM_AIRPLAY_DELAY: {
+        const int ms = config->airplay_delay_ms + 25 * step;
+        config->airplay_delay_ms = ms < 0 ? 0 : ms > 250 ? 250 : ms;
+        break;
+    }
     case ITEM_MENU_COMBO:
         config->menu_combo = step_choice(config->menu_combo, MENU_COMBOS, step);
         break;
@@ -412,12 +450,14 @@ static void change(int item, int step)
 
 static void open_keyboard(int item, uint32_t user)
 {
-    const char *title = item == ITEM_HOST ? "Host PC" : "App";
+    const char *title = item == ITEM_HOST ? "Host PC" : item == ITEM_AIRPLAY_NAME ? "AirPlay name" : "App";
     const char *description = item == ITEM_HOST ? "IP address of the PC running Sunshine, e.g. 192.168.1.100"
-                                                : "Name of the Sunshine app to start, e.g. Desktop";
+                              : item == ITEM_AIRPLAY_NAME ? "What iPhones and Macs see in Screen Mirroring"
+                                                          : "Name of the Sunshine app to start, e.g. Desktop";
     to_utf16(keyboard_title, sizeof keyboard_title / 2, title);
     to_utf16(keyboard_description, sizeof keyboard_description / 2, description);
-    to_utf16(keyboard_default, sizeof keyboard_default / 2, item == ITEM_HOST ? config->host : config->app);
+    to_utf16(keyboard_default, sizeof keyboard_default / 2,
+             item == ITEM_HOST ? config->host : item == ITEM_AIRPLAY_NAME ? config->airplay_name : config->app);
     memset(keyboard_text, 0, sizeof keyboard_text);
     uint32_t ret = xsdk_xam_keyboard(user, keyboard_title, keyboard_description, keyboard_default, keyboard_text,
                                      KEYBOARD_CHARS, &keyboard_overlapped);
@@ -451,6 +491,8 @@ static bool poll_keyboard(void)
             snprintf(config->host, sizeof config->host, "%s", s);
             if (config->host[0])
                 select_item(ITEM_CONNECT);
+        } else if (keyboard_item == ITEM_AIRPLAY_NAME) {
+            snprintf(config->airplay_name, sizeof config->airplay_name, "%s", s[0] ? s : "Moonlight 360");
         } else {
             snprintf(config->app, sizeof config->app, "%s", s[0] ? s : "Desktop");
             config->app_id = 0;   /* a typed name: its id (and cover) come once it streams */
@@ -667,6 +709,9 @@ static MenuAction activate(int item, uint32_t pad)
         return MENU_NONE;
     case ITEM_EXIT:
         return MENU_EXIT;
+    case ITEM_AIRPLAY_NAME:
+        open_keyboard(ITEM_AIRPLAY_NAME, pad);
+        return MENU_NONE;
     default:
         change(item, 1);
         return MENU_NONE;
@@ -1019,6 +1064,36 @@ static void item_help(int item, const char **help, const char **warning)
     case ITEM_SHOW_RECENT:
         *help = "Shows the apps you streamed lately as covers on the Play tab, for one press to stream them again.";
         break;
+    case ITEM_AIRPLAY: {
+        static char text[320];
+        AirplayView v;
+        airplay_get_view(&v);
+        snprintf(text, sizeof text,
+                 "Mirror an iPhone, iPad or Mac to the TV while this menu is open: on the phone, open Control Center, "
+                 "tap Screen Mirroring and choose %s. Back on the controller stops it. The phone needs to be on "
+                 "the same network%s%s%s.",
+                 v.name[0] ? v.name : "Moonlight 360", v.address[0] ? " (this console is " : "", v.address,
+                 v.address[0] ? ")" : "");
+        *help = text;
+        if (v.state == AIRPLAY_FAILED)
+            *warning = v.text;
+        break;
+    }
+    case ITEM_AIRPLAY_NAME:
+        *help = "What iPhones, iPads and Macs show in their Screen Mirroring list. A opens the keyboard.";
+        break;
+    case ITEM_AIRPLAY_PICTURE:
+        *help = "The screen size phones are offered. 1440 (1440\xC3\x97" "1080): portrait at full height, landscape "
+                "a little narrower so it plays at up to 60 fps. 1920 (1920\xC3\x97" "1080): the sharpest landscape, "
+                "and right for a Mac; slows in fast motion. 720 (1280\xC3\x97" "720): the smoothest.";
+        break;
+    case ITEM_AIRPLAY_FPS:
+        *help = "The frame rate the phone is asked to send. 30 fps eases the console's decoding.";
+        break;
+    case ITEM_AIRPLAY_DELAY:
+        *help = "Holds the phone's sound back so it meets the picture, which the console shows a little late. Raise "
+                "it if voices come before lips move.";
+        break;
     case ITEM_MENU_COMBO:
         *help = "What you hold for a second while streaming to open the stream menu. The game also gets the press: "
                 "pick one it doesn't use much.";
@@ -1216,6 +1291,24 @@ static void draw_value(int item, int32_t right, int32_t y, int32_t cy, bool sele
     case ITEM_SHOW_RECENT:
         draw_switch(right, cy, config->show_recent);
         break;
+    case ITEM_AIRPLAY:
+        draw_switch(right, cy, config->airplay);
+        break;
+    case ITEM_AIRPLAY_NAME:
+        draw_choice(right, y, config->airplay_name, selected, text);
+        break;
+    case ITEM_AIRPLAY_PICTURE:
+        draw_choice(right, y, airplay_picture_name(config), selected, text);
+        break;
+    case ITEM_AIRPLAY_FPS:
+        draw_choice(right, y, config->airplay_fps == 30 ? "30 fps" : "60 fps", selected, text);
+        break;
+    case ITEM_AIRPLAY_DELAY: {
+        char ms[16];
+        snprintf(ms, sizeof ms, "%d ms", config->airplay_delay_ms);
+        draw_choice(right, y, ms, selected, text);
+        break;
+    }
     case ITEM_MENU_COMBO: {
         char label[32];
         snprintf(label, sizeof label, "Hold %s", menu_combo_name(config->menu_combo));
@@ -1299,6 +1392,11 @@ static const char *item_label(int item)
     case ITEM_HUD_SIZE: return "Stats size";
     case ITEM_RUMBLE: return "Rumble";
     case ITEM_SHOW_RECENT: return "Recent apps";
+    case ITEM_AIRPLAY: return "AirPlay";
+    case ITEM_AIRPLAY_NAME: return "Name";
+    case ITEM_AIRPLAY_PICTURE: return "Resolution";
+    case ITEM_AIRPLAY_FPS: return "Frame rate";
+    case ITEM_AIRPLAY_DELAY: return "Sound delay";
     case ITEM_MENU_COMBO: return "Stream menu";
     case ITEM_WAKE: return "Wake the PC";
     case ITEM_VIDEO_TEST: return "Video test";
@@ -1337,6 +1435,11 @@ static Icon item_icon(int item)
     case ITEM_HUD_SIZE: return ICON_STATS;
     case ITEM_RUMBLE: return ICON_RUMBLE;
     case ITEM_SHOW_RECENT: return ICON_APP;
+    case ITEM_AIRPLAY: return ICON_AIRPLAY;
+    case ITEM_AIRPLAY_NAME: return ICON_KEYBOARD;
+    case ITEM_AIRPLAY_PICTURE: return ICON_RESOLUTION;
+    case ITEM_AIRPLAY_FPS: return ICON_FPS;
+    case ITEM_AIRPLAY_DELAY: return ICON_SPEAKER;
     case ITEM_MENU_COMBO: return ICON_KEYBOARD;
     case ITEM_WAKE: return ICON_WAKE;
     case ITEM_VIDEO_TEST: return ICON_TEST;

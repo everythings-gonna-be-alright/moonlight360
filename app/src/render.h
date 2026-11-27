@@ -6,6 +6,11 @@
 struct AVFrame;
 
 bool render_init(void);
+/* Draw the picture at its own shape, centred (AirPlay: a phone's tall screen), instead of filling the target. */
+void render_set_fit(bool on);
+/* With fit: leave out this share of the picture's width at each side (a phone's black bars beside a video, as
+ * YouTube's in landscape), and fit the rest. 0: all of it. */
+void render_set_crop_sides(float side);
 /* Before the first frame: Xenos-tiled textures (the 360's normal layout) or linear ones. */
 void render_set_tiled(bool tiled);
 void render_shutdown(void);

@@ -51,6 +51,12 @@ bool config_load(const char *path, Config *c)
     c->play_moon = false;
     c->auto_resume = false;
     c->show_recent = true;
+    c->airplay = true;
+    snprintf(c->airplay_name, sizeof c->airplay_name, "Moonlight 360");
+    c->airplay_width = 1440;
+    c->airplay_height = 1080;
+    c->airplay_fps = 60;
+    c->airplay_delay_ms = 0;
     c->menu_combo = COMBO_BACK;
     c->hud_corner = HUD_TOP_LEFT;
     c->hud_size = HUD_MEDIUM;
@@ -114,6 +120,20 @@ bool config_load(const char *path, Config *c)
             c->auto_resume = atoi(value) != 0;
         else if (!strcmp(key, "show_recent"))
             c->show_recent = atoi(value) != 0;
+        else if (!strcmp(key, "airplay"))
+            c->airplay = atoi(value) != 0;
+        else if (!strcmp(key, "airplay_name") && value[0])
+            snprintf(c->airplay_name, sizeof c->airplay_name, "%s", value);
+        else if (!strcmp(key, "airplay_height"))
+            c->airplay_height = atoi(value) == 720 ? 720 : 1080;
+        else if (!strcmp(key, "airplay_width"))
+            c->airplay_width = atoi(value);
+        else if (!strcmp(key, "airplay_fps"))
+            c->airplay_fps = atoi(value) == 30 ? 30 : 60;
+        else if (!strcmp(key, "airplay_delay_ms")) {
+            const int ms = atoi(value);
+            c->airplay_delay_ms = ms < 0 ? 0 : ms > 250 ? 250 : ms;
+        }
         else if (!strcmp(key, "menu_combo")) {
             const int v = atoi(value);
             c->menu_combo = v >= 0 && v < MENU_COMBOS ? v : COMBO_BACK;
@@ -168,6 +188,7 @@ bool config_load(const char *path, Config *c)
             c->codec = !strcmp(value, "mpeg2") ? CODEC_MPEG2 : CODEC_H264;
     }
     fclose(f);
+    config_airplay_picture(c);
     return c->host[0] != '\0';
 }
 
@@ -252,6 +273,13 @@ bool config_save(const char *path, const Config *c)
             c->codec == CODEC_MPEG2 ? "mpeg2" : "h264", c->logging ? 1 : 0, c->ui_sounds ? 1 : 0, c->theme, c->auto_resume ? 1 : 0, c->hud_corner, c->hud_size,
             c->rumble ? 1 : 0, c->wake_on_lan ? 1 : 0, c->host_mac, c->app_id,
             c->show_recent ? 1 : 0, c->menu_combo, c->pointer_speed);
+    fprintf(f, "# airplay=0: no AirPlay receiver (phones and Macs can't mirror to the console)\nairplay=%d\n",
+            c->airplay ? 1 : 0);
+    fprintf(f, "# airplay_name: what phones see in Screen Mirroring; airplay_width x airplay_height 1440x1080 (the\n"
+               "# setting's 1440), 1920x1080 (1920) or 1280x720 (720) and airplay_fps 60 or 30: the screen offered to them;\n"
+               "# airplay_delay_ms: their sound held back to meet the picture\n"
+               "airplay_name=%s\nairplay_width=%d\nairplay_height=%d\nairplay_fps=%d\nairplay_delay_ms=%d\n",
+            c->airplay_name, c->airplay_width, c->airplay_height, c->airplay_fps, c->airplay_delay_ms);
     fprintf(f, "# look: how the menus are drawn, fresh or classic\nlook=%s\n", c->look == LOOK_CLASSIC ? "classic" : "fresh");
     fprintf(f, "# play_picture: what Fresh's Play shows on the right, cover or moon\nplay_picture=%s\n",
             c->play_moon ? "moon" : "cover");
@@ -309,4 +337,14 @@ const char *menu_combo_name(int combo)
 {
     static const char *const names[MENU_COMBOS] = { "Back", "Start", "Back + Start", "LB + RB" };
     return names[combo >= 0 && combo < MENU_COMBOS ? combo : COMBO_BACK];
+}
+
+void config_airplay_picture(Config *c)
+{
+    if (c->airplay_height == 720) {
+        c->airplay_width = 1280;
+    } else {
+        c->airplay_height = 1080;
+        c->airplay_width = c->airplay_width == 1920 ? 1920 : 1440;   /* 1440 too for a file from before the width */
+    }
 }

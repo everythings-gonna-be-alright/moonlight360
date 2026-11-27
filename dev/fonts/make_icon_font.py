@@ -24,7 +24,7 @@ def main():
     for line in open(codepoints_file):
         name, code = line.split()
         codes.setdefault(name, int(code, 16))
-    wanted = [codes[name] for _, name in ICONS]
+    wanted = sorted({codes[entry[1]] for entry in ICONS})
     font = instancer.instantiateVariableFont(TTFont(source), {"FILL": 0, "GRAD": 0, "opsz": 24, "wght": 500})
     options = subset.Options()
     options.layout_features = []   # no ligatures: the icons are reached by code point

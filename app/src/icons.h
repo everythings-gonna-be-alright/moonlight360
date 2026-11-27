@@ -26,6 +26,11 @@ typedef enum {
     ICON_WAKE,
     ICON_TEST,
     ICON_KEYBOARD,
+    ICON_AIRPLAY,
+    ICON_AIRPLAY_SMALL,   /* 20 pixels, not ICON_SIZE */
+    ICON_PHONE_SMALL,     /* the device mirroring (20 pixels): an iPhone */
+    ICON_TABLET_SMALL,    /* an iPad */
+    ICON_LAPTOP_SMALL,    /* a Mac */
     ICONS,
 } Icon;
 

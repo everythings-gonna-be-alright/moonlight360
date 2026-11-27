@@ -1,0 +1,479 @@
+diff --git a/lib/byteutils.c b/lib/byteutils.c
+index fab7128..b205291 100644
+--- a/lib/byteutils.c
++++ b/lib/byteutils.c
+@@ -28,104 +28,90 @@
+ 
+ #include "byteutils.h"
+ 
+-#ifdef _WIN32
+-# ifndef ntohll
+-#  define ntohll(x) ((1==ntohl(1)) ? (x) : (((uint64_t)ntohl((x) & 0xFFFFFFFFUL)) << 32) | ntohl((uint32_t)((x) >> 32)))
+-# endif
+-#ifndef htonll
+-#  define htonll(x) ((1==htonl(1)) ? (x) : (((uint64_t)htonl((x) & 0xFFFFFFFFUL)) << 32) | htonl((uint32_t)((x) >> 32)))
+-#endif
+-#else
+-#  ifndef htonll
+-#   ifdef SYS_ENDIAN_H
+-#    include <sys/endian.h>
+-#   else
+-#    include <endian.h>
+-#   endif
+-#   define htonll(x) htobe64(x)
+-#   define ntohll(x) be64toh(x)
+-#  endif
+-#endif
+-
+-// The functions in this file assume a little endian cpu architecture!
++/* Moonlight 360: each reader decodes its bytes in the order its name says, whatever the CPU's, instead of copying
++ * them in host order (as written, these assumed a little-endian CPU; the Xbox 360's is big-endian). */
+ 
+ /**
+  * Reads a little endian unsigned 16 bit integer from the buffer at position offset
+  */
+ uint16_t byteutils_get_short(unsigned char* b, int offset) {
+-    uint16_t value;
+-    memcpy(&value, b + offset, sizeof(value));
+-    return value;
++    b += offset;
++    return (uint16_t) (b[0] | b[1] << 8);
+ }
+ 
+ /**
+  * Reads a little endian unsigned 32 bit integer from the buffer at position offset
+  */
+ uint32_t byteutils_get_int(unsigned char* b, int offset) {
+-    uint32_t value;
+-    memcpy(&value, b + offset, sizeof(value));
+-    return value;
++    b += offset;
++    return (uint32_t) b[0] | (uint32_t) b[1] << 8 | (uint32_t) b[2] << 16 | (uint32_t) b[3] << 24;
+ }
+ 
+ /**
+  * Reads a little endian unsigned 64 bit integer from the buffer at position offset
+  */
+ uint64_t byteutils_get_long(unsigned char* b, int offset) {
+-    uint64_t value;
+-    memcpy(&value, b + offset, sizeof(value));
+-    return value;
++    return (uint64_t) byteutils_get_int(b, offset) | (uint64_t) byteutils_get_int(b, offset + 4) << 32;
+ }
+ 
+ /**
+  * Reads a big endian unsigned 16 bit integer from the buffer at position offset
+  */
+ uint16_t byteutils_get_short_be(unsigned char* b, int offset) {
+-    return ntohs(byteutils_get_short(b, offset));
++    b += offset;
++    return (uint16_t) (b[0] << 8 | b[1]);
+ }
+ 
+ /**
+  * Reads a big endian unsigned 32 bit integer from the buffer at position offset
+  */
+ uint32_t byteutils_get_int_be(unsigned char* b, int offset) {
+-    return ntohl(byteutils_get_int(b, offset));
++    b += offset;
++    return (uint32_t) b[0] << 24 | (uint32_t) b[1] << 16 | (uint32_t) b[2] << 8 | (uint32_t) b[3];
+ }
+ 
+ /**
+  * Reads a big endian unsigned 64 bit integer from the buffer at position offset
+  */
+ uint64_t byteutils_get_long_be(unsigned char* b, int offset) {
+-    return ntohll(byteutils_get_long(b, offset));
++    return (uint64_t) byteutils_get_int_be(b, offset) << 32 | (uint64_t) byteutils_get_int_be(b, offset + 4);
+ }
++
+ /**
+  * Writes a big endian unsigned 64 bit integer to the buffer at position offset
+  */
+ void byteutils_put_long_be(unsigned char* b, int offset, uint64_t value) {
+-    uint64_t be_value = htonll(value);
+-    memcpy(b + offset, &be_value, sizeof(be_value));
++    for (int i = 7; i >= 0; i--, value >>= 8) {
++        b[offset + i] = (unsigned char) value;
++    }
+ }
+ 
+ /**
+- * Reads a float from the buffer at position offset
++ * Reads a little endian float from the buffer at position offset
+  */
+ float byteutils_get_float(unsigned char* b, int offset) {
++    uint32_t bits = byteutils_get_int(b, offset);
+     float value;
+-    memcpy(&value, b + offset, sizeof(value));
++    memcpy(&value, &bits, sizeof(value));
+     return value;
+ }
+ 
+ /**
+- * Writes an unsigned 32 bit integer in host byte order to the buffer at position offset
++ * Writes a big endian unsigned 32 bit integer to the buffer at position offset
+  */
+-static void byteutils_put_int(unsigned char* b, int offset, uint32_t value) {
+-    memcpy(b + offset, &value, sizeof(value));
++static void byteutils_put_int_be(unsigned char* b, int offset, uint32_t value) {
++    b[offset] = (unsigned char) (value >> 24);
++    b[offset + 1] = (unsigned char) (value >> 16);
++    b[offset + 2] = (unsigned char) (value >> 8);
++    b[offset + 3] = (unsigned char) value;
+ }
+ 
+ /**
+  * Reads an ntp timestamp and returns it as nano seconds since the Unix epoch
+  */
+ uint64_t byteutils_get_ntp_timestamp(unsigned char *b, int offset) {
+-    uint64_t seconds = ntohl(((unsigned int) byteutils_get_int(b, offset))) - SECONDS_FROM_1900_TO_1970;
+-    uint64_t fraction = ntohl((unsigned int) byteutils_get_int(b, offset + 4));
++    uint64_t seconds = byteutils_get_int_be(b, offset) - SECONDS_FROM_1900_TO_1970;
++    uint64_t fraction = byteutils_get_int_be(b, offset + 4);
+     return (seconds * SECOND_IN_NSECS) + ((fraction * SECOND_IN_NSECS) >> 32);
+ }
+ 
+@@ -140,7 +126,7 @@ void byteutils_put_ntp_timestamp(unsigned char *b, int offset, uint64_t ns_since
+     uint64_t fraction = (nanoseconds << 32) / SECOND_IN_NSECS;
+ 
+     // Write in big endian!
+-    byteutils_put_int(b, offset, htonl(seconds));
+-    byteutils_put_int(b, offset + 4, htonl(fraction));
++    byteutils_put_int_be(b, offset, (uint32_t) seconds);
++    byteutils_put_int_be(b, offset + 4, (uint32_t) fraction);
+ }
+ 
+diff --git a/lib/mdnsd/mdnsd.c b/lib/mdnsd/mdnsd.c
+index 97a1ba6..5eb1574 100644
+--- a/lib/mdnsd/mdnsd.c
++++ b/lib/mdnsd/mdnsd.c
+@@ -527,6 +527,12 @@ static int mdns_open_socket4(uint32_t iface_addr)
+                 return fd;
+             }
+         }
++#ifdef MDNSD_SEND_ONLY_FALLBACK
++        /* Moonlight 360: where the network stack can't join the group (the Xbox 360's may not), keep the socket:
++         * announcements still go out (MDNSD_REANNOUNCE_SECS repeats them) and unicast queries still come in. */
++        printf("[W] mdnsd: joining %s failed (%d); announcing without hearing multicast queries\n", MDNS_ADDR4, error);
++        return fd;
++#endif
+         CLOSESOCKET(fd);
+         return -error;
+     }
+@@ -803,6 +809,9 @@ static void mdns_send_response_locked(mdnsd_t *mdnsd, int include_airplay,
+     }
+ }
+ 
++/* Moonlight 360: the address to announce, network byte order, where the system can't say (0: ask it). */
++uint32_t mdnsd_ipv4_override;
++
+ static void mdns_announce_locked(mdnsd_t *mdnsd, uint32_t ttl)
+ {
+     mdns_send_response_locked(mdnsd, 1, 1, 1, ttl, MDNS_FAMILY_IPV4, NULL);
+@@ -913,9 +922,16 @@ static void mdns_handle_query(mdnsd_t *mdnsd, const unsigned char *bytes,
+     MUTEX_UNLOCK(mdnsd->mutex);
+ }
+ 
++#if defined(MDNSD_REANNOUNCE_SECS) && !defined(MDNSD_REANNOUNCE_TTL)
++#define MDNSD_REANNOUNCE_TTL MDNSD_TTL_SERVICE
++#endif
++
+ static THREAD_RETVAL mdns_thread(void *arg)
+ {
+     mdnsd_t *mdnsd = arg;
++#ifdef MDNSD_REANNOUNCE_SECS
++    int mdnsd_ticks = 0;
++#endif
+ 
+     for (;;) {
+         fd_set rfds;
+@@ -950,6 +966,18 @@ static THREAD_RETVAL mdns_thread(void *arg)
+         tv.tv_sec = 0;
+         tv.tv_usec = 250000;
+ 
++#ifdef MDNSD_REANNOUNCE_SECS
++        /* Moonlight 360: announce again every so often, for senders whose queries never reach us. */
++        if (++mdnsd_ticks >= MDNSD_REANNOUNCE_SECS * 4) {
++            mdnsd_ticks = 0;
++            MUTEX_LOCK(mdnsd->mutex);
++            if (mdnsd->airplay.registered || mdnsd->raop.registered) {
++                mdns_announce_locked(mdnsd, MDNSD_REANNOUNCE_TTL);
++            }
++            MUTEX_UNLOCK(mdnsd->mutex);
++        }
++#endif
++
+         ret = select(max_fd + 1, &rfds, NULL, NULL, &tv);
+         if (ret > 0 && fd4 != -1 && FD_ISSET(fd4, &rfds)) {
+             unsigned char buffer[MDNS_MAX_PACKET];
+@@ -1035,7 +1063,7 @@ int mdnsd_start(mdnsd_t *mdnsd)
+     int error4 = 0;
+     int error6 = 0;
+ 
+-    mdnsd->ipv4_addr = mdns_get_default_ipv4();
++    mdnsd->ipv4_addr = mdnsd_ipv4_override ? mdnsd_ipv4_override : mdns_get_default_ipv4();
+     mdns_get_default_ipv6(mdnsd->ipv6_addr, &mdnsd->ipv6_scope_id);
+ 
+     mdnsd->sock_fd4 = mdns_open_socket4(mdnsd->ipv4_addr);
+diff --git a/lib/playfair/modified_md5.c b/lib/playfair/modified_md5.c
+index 3758a33..b7417a8 100644
+--- a/lib/playfair/modified_md5.c
++++ b/lib/playfair/modified_md5.c
+@@ -6,6 +6,18 @@
+ #include <string.h>
+ #define printf(...) (void)0;
+ 
++/* Moonlight 360: playfair was written for little-endian machines, where these words lie in memory low byte first.
++ * Reading and writing them that way byte by byte keeps its results the same on a big-endian one (the Xbox 360). */
++static inline uint32_t le32_load(const unsigned char* p)
++{
++   return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
++}
++
++static inline void le32_store(unsigned char* p, uint32_t v)
++{
++   p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24);
++}
++
+ int shift[] = {7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+                5,  9, 14, 20, 5,  9, 14, 20, 5,  9, 14, 20, 5,  9, 14, 20,
+                4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+@@ -57,10 +69,10 @@ void modified_md5(unsigned char* originalblockIn, unsigned char* keyIn, unsigned
+    memcpy(blockIn, originalblockIn, 64);
+ 
+    // Each cycle does something like this:
+-   A = key_words[0];
+-   B = key_words[1];
+-   C = key_words[2];
+-   D = key_words[3];
++   A = le32_load(keyIn);
++   B = le32_load(keyIn + 4);
++   C = le32_load(keyIn + 8);
++   D = le32_load(keyIn + 12);
+    for (i = 0; i < 64; i++)
+    {
+       uint32_t input;
+@@ -111,9 +123,11 @@ void modified_md5(unsigned char* originalblockIn, unsigned char* keyIn, unsigned
+    printf("%08x + %08x = %08x\n", key_words[1], B, key_words[1] + B);
+    printf("%08x + %08x = %08x\n", key_words[2], C, key_words[2] + C);
+    printf("%08x + %08x = %08x\n", key_words[3], D, key_words[3] + D);
+-   out_words[0] = key_words[0] + A;
+-   out_words[1] = key_words[1] + B;
+-   out_words[2] = key_words[2] + C;
+-   out_words[3] = key_words[3] + D;
++   const uint32_t out0 = le32_load(keyIn) + A, out1 = le32_load(keyIn + 4) + B;
++   const uint32_t out2 = le32_load(keyIn + 8) + C, out3 = le32_load(keyIn + 12) + D;
++   le32_store(keyOut, out0);
++   le32_store(keyOut + 4, out1);
++   le32_store(keyOut + 8, out2);
++   le32_store(keyOut + 12, out3);
+    
+ }
+diff --git a/lib/playfair/omg_hax.c b/lib/playfair/omg_hax.c
+index 96f79a9..43bde16 100644
+--- a/lib/playfair/omg_hax.c
++++ b/lib/playfair/omg_hax.c
+@@ -9,6 +9,18 @@ void sap_hash(unsigned char* blockIn, unsigned char* keyOut);
+ 
+ #define printf(...) (void)0;
+ 
++/* Moonlight 360: playfair was written for little-endian machines, where these words lie in memory low byte first.
++ * Reading and writing them that way byte by byte keeps its results the same on a big-endian one (the Xbox 360). */
++static inline uint32_t le32_load(const unsigned char* p)
++{
++   return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
++}
++
++static inline void le32_store(unsigned char* p, uint32_t v)
++{
++   p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24);
++}
++
+ void xor_blocks(unsigned char* a, unsigned char* b, unsigned char* out)
+ {
+    for (int i = 0; i < 16; i++)
+@@ -230,7 +242,7 @@ void cycle(unsigned char* block, uint32_t key_schedule[11][4])
+       ab = ptr1 ^ ptr2 ^ ptr3 ^ ptr4;
+       printf("ab: %08X %08X %08X %08X -> %08X\n", ptr1, ptr2, ptr3, ptr4, ab);
+       // C
+-      ((uint32_t*)block)[0] = ab;
++      le32_store(block, ab);
+       printf("f7 = %02X\n", block[7]);
+       unsigned char* key1 = (unsigned char*)&key_schedule[9-round][1];
+       ptr2 = table_s5[block[7] ^ key1[3]];
+@@ -243,16 +255,16 @@ void cycle(unsigned char* block, uint32_t key_schedule[11][4])
+       // D is a bit of a nightmare, but it is really not as complicated as you might think
+       unsigned char* key2 = (unsigned char*)&key_schedule[9-round][2];
+       unsigned char* key3 = (unsigned char*)&key_schedule[9-round][3];
+-      ((uint32_t*)block)[1] = ab;
+-      ((uint32_t*)block)[2] = table_s5[block[11] ^ key2[3]] ^ 
++      le32_store(block + 4, ab);
++      le32_store(block + 8, table_s5[block[11] ^ key2[3]] ^ 
+                               table_s6[block[10] ^ key2[2]] ^ 
+                               table_s7[block[9] ^ key2[1]] ^         
+-                              table_s8[block[8] ^ key2[0]];
++                              table_s8[block[8] ^ key2[0]]);
+ 
+-      ((uint32_t*)block)[3] = table_s5[block[15] ^ key3[3]] ^ 
++      le32_store(block + 12, table_s5[block[15] ^ key3[3]] ^ 
+                               table_s6[block[14] ^ key3[2]] ^ 
+                               table_s7[block[13] ^ key3[1]] ^ 
+-                              table_s8[block[12] ^ key3[0]];      
++                              table_s8[block[12] ^ key3[0]]);      
+       printf("Set block2 = %08X, block3 = %08X\n", ((uint32_t*)block)[2], ((uint32_t*)block)[3]);
+       // In the last round, instead of the permute, we do F
+          permute_block_2(block, 8-round);         
+@@ -379,22 +391,22 @@ void decryptMessage(unsigned char* messageIn, unsigned char* decryptedMessage)
+          uint32_t word;
+          uint32_t* block = (uint32_t*)buffer;
+          
+-         block[0] = table_s9[0x000 + buffer[0x0]] ^ 
++         le32_store(buffer + 0, table_s9[0x000 + buffer[0x0]] ^ 
+                     table_s9[0x100 + buffer[0x1]] ^ 
+                     table_s9[0x200 + buffer[0x2]] ^ 
+-                    table_s9[0x300 + buffer[0x3]];
+-         block[1] = table_s9[0x000 + buffer[0x4]] ^ 
++                    table_s9[0x300 + buffer[0x3]]);
++         le32_store(buffer + 4, table_s9[0x000 + buffer[0x4]] ^ 
+                     table_s9[0x100 + buffer[0x5]] ^ 
+                     table_s9[0x200 + buffer[0x6]] ^ 
+-                    table_s9[0x300 + buffer[0x7]];
+-         block[2] = table_s9[0x000 + buffer[0x8]] ^
++                    table_s9[0x300 + buffer[0x7]]);
++         le32_store(buffer + 8, table_s9[0x000 + buffer[0x8]] ^
+                     table_s9[0x100 + buffer[0x9]] ^
+                     table_s9[0x200 + buffer[0xa]] ^
+-                    table_s9[0x300 + buffer[0xb]];
+-         block[3] = table_s9[0x000 + buffer[0xc]] ^
++                    table_s9[0x300 + buffer[0xb]]);
++         le32_store(buffer + 12, table_s9[0x000 + buffer[0xc]] ^
+                     table_s9[0x100 + buffer[0xd]] ^
+                     table_s9[0x200 + buffer[0xe]] ^
+-                    table_s9[0x300 + buffer[0xf]];
++                    table_s9[0x300 + buffer[0xf]]);
+       }
+       // Next, another permute with a different table
+       buffer[0x0] = table_s10[(0x0 << 8) + buffer[0x0]];
+@@ -500,7 +512,7 @@ void generate_session_key(unsigned char* oldSap, unsigned char* messageIn, unsig
+       uint32_t* md5Words = (uint32_t*)md5;
+       for (i = 0; i < 4; i++)
+       {
+-         sessionKeyWords[i] = (sessionKeyWords[i] + md5Words[i]) & 0xffffffff;
++         le32_store(&sessionKey[4 * i], le32_load(&sessionKey[4 * i]) + le32_load(&md5[4 * i]));
+       }      
+       printf("Current key: ");
+       for (i = 0; i < 16; i++)
+diff --git a/lib/playfair/sap_hash.c b/lib/playfair/sap_hash.c
+index 9e7ae85..8f90088 100644
+--- a/lib/playfair/sap_hash.c
++++ b/lib/playfair/sap_hash.c
+@@ -34,9 +34,8 @@ void sap_hash(unsigned char* blockIn, unsigned char* keyOut)
+    for (i = 0; i < 210; i++)
+    {
+       // We need to swap the byte order around so it is the right endianness      
+-      uint32_t in_word = block_words[((i % 64)>>2)];
+-      uint32_t in_byte = (in_word >> ((3-(i % 4)) << 3)) & 0xff;
+-      buffer1[i] = in_byte;
++      // Moonlight 360: the little-endian word's byte (3 - i % 4), read as a byte so it's the same on any machine
++      buffer1[i] = blockIn[((i % 64) & ~3) + 3 - (i % 4)];
+    }
+    // Next a scrambling
+    for (i = 0; i < 840; i++)
+diff --git a/lib/raop_ntp.c b/lib/raop_ntp.c
+index 8172baa..8107108 100644
+--- a/lib/raop_ntp.c
++++ b/lib/raop_ntp.c
+@@ -27,6 +27,9 @@
+ #include <inttypes.h>
+ 
+ #include "raop.h"
++#ifdef UXPLAY_NO_RECVMSG
++#include <poll.h>
++#endif
+ #include "threads.h"
+ #include "compat.h"
+ #include "netutils.h"
+@@ -191,7 +194,7 @@ kernel_timestamp_session_t* kernel_timestamp_session_create(raop_ntp_t *raop_ntp
+         }
+     }
+ #endif
+-#else
++#elif !defined(UXPLAY_NO_RECVMSG)
+     // Non-Wndows POSIX path   (note: could instead use SO_TIMESTAMP_MONOTONIC on macOS)
+     {
+         int enable_ts = 1;
+@@ -307,7 +310,7 @@ ssize_t kernel_timestamp_session_recv(kernel_timestamp_session_t *session, char
+             } 
+         }
+ #endif
+-#else // non-Windows POSIX path
++#elif !defined(UXPLAY_NO_RECVMSG) // non-Windows POSIX path (Moonlight 360: not where recvmsg is missing)
+         struct sockaddr_storage remote_addr = {0};
+         struct iovec iov = { .iov_base = buf, .iov_len = buf_len };
+     
+@@ -557,6 +560,17 @@ raop_ntp_init_socket(raop_ntp_t *raop_ntp, int use_ipv6)
+ static void
+ raop_ntp_flush_socket(int fd)
+ {
++#ifdef UXPLAY_NO_RECVMSG
++    /* Moonlight 360: no FIONREAD here; poll says whether a datagram is waiting. */
++    struct pollfd waiting = { .fd = fd, .events = POLLIN };
++    while (poll(&waiting, 1, 0) > 0 && (waiting.revents & POLLIN)) {
++        char c;
++        if (recvfrom(fd, &c, sizeof(c), 0, NULL, NULL) < 0) {
++            break;
++        }
++    }
++    return;
++#endif
+ #ifdef _WIN32
+     u_long bytes_available = 0;
+ #else
+diff --git a/lib/raop_rtp_mirror.c b/lib/raop_rtp_mirror.c
+index 648ee01..70c9abe 100644
+--- a/lib/raop_rtp_mirror.c
++++ b/lib/raop_rtp_mirror.c
+@@ -23,6 +23,9 @@
+ #include <assert.h>
+ #include <errno.h>
+ #include <stdbool.h>
++#ifdef UXPLAY_NONBLOCKING_STREAM
++#include <fcntl.h>
++#endif
+ 
+ #include "raop.h"
+ #include "netutils.h"
+@@ -251,10 +254,17 @@ raop_rtp_mirror_thread(void *arg)
+             }
+ 
+             // We're calling recv for a certain amount of data, so we need a timeout
++#ifdef UXPLAY_NONBLOCKING_STREAM
++            /* moonlight-xbox360: the console's sockets are Winsock's, where a receive that times out may lose data
++             * (and the stream's frames fall out of step). Non-blocking instead: recv says EAGAIN when nothing has
++             * come, which the loop below takes as a timeout and goes back to select(). */
++            if (fcntl(stream_fd, F_SETFL, fcntl(stream_fd, F_GETFL) | O_NONBLOCK) < 0) {
++#else
+             struct timeval tv;
+             tv.tv_sec = 0;
+             tv.tv_usec = 5000;
+             if (setsockopt(stream_fd, SOL_SOCKET, SO_RCVTIMEO, CAST &tv, sizeof(tv)) < 0) {
++#endif
+                 int sock_err = SOCKET_GET_ERROR();
+                 logger_log(raop_rtp_mirror->logger, LOGGER_ERR,
+                            "raop_rtp_mirror could not set stream socket timeout %d %s", sock_err, SOCKET_ERROR_STRING(sock_err));
+@@ -361,6 +371,14 @@ raop_rtp_mirror_thread(void *arg)
+ 
+             /* "streaming report" packets have no timestamp in packet[8:15] */
+ 
++            /* moonlight-xbox360: a size that can't be (a stream out of step) ends the connection; a phone or Mac
++             * sends no frame near 64 MB. */
++            if (payload == NULL && (payload_size < 0 || payload_size > (64 << 20))) {
++                logger_log(raop_rtp_mirror->logger, LOGGER_ERR,
++                           "raop_rtp_mirror: a payload of %d bytes can't be right (header %s): ending the stream",
++                           payload_size, packet_description);
++                break;
++            }
+             if (payload == NULL) {
+                 payload = malloc(payload_size);
+                 if (!payload) {

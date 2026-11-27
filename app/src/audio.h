@@ -14,3 +14,10 @@ typedef struct {
 void audio_get_stats(AudioStats *stats);
 /* Before a stream starts: false receives and decodes audio but never opens the console's audio output (a test). */
 void audio_set_output_enabled(bool enabled);
+
+/* PCM from elsewhere than Moonlight (AirPlay): opens the console's output (the audio callbacks must not be in use),
+ * then takes interleaved float samples at any rate, resampled to 48 kHz. */
+int audio_pcm_open(int channels, int prebuffer_ms);
+void audio_pcm_push(const float *interleaved, int frames, int rate);
+void audio_pcm_set_volume(float volume);   /* 0 to 1 */
+void audio_pcm_close(void);

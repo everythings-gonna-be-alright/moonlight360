@@ -34,6 +34,12 @@ typedef struct {
     float host_ms, net_ms, decode_ms, display_ms;
     /* Trouble in the last 5 seconds. */
     uint32_t dropped, errors, audio_gaps;
+    /* AirPlay: a phone's mirrored screen, not a PC's stream. No ping or loss then (TCP, no Moonlight link), and no
+     * PC's share of the latency; instead the stream's rate, the decoder's threads, frames waiting for it at most, and
+     * how long after the phone sent a frame it is shown (sender-timed pacing). */
+    bool airplay;
+    int kbit_s, threads, queued_peak;
+    float delay_ms;
 } HudStats;
 
 /* The detailed HUD's graphs, newest last: a frame's latency in its four parts (PC, network, decode, display; ms),

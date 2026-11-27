@@ -211,6 +211,8 @@ static void draw_ukraine_badge(void)
     gfx_text((int32_t)x + FLAG_W + BADGE_GAP, THEME_FOOTER_Y + 4, 1, THEME_TEXT_3, UKRAINE_TEXT);
 }
 
+static int32_t hints_right = THEME_LEFT;
+
 void ui_draw_hints(const char *buttons, const char *const *labels)
 {
     draw_ukraine_badge();
@@ -222,6 +224,13 @@ void ui_draw_hints(const char *buttons, const char *const *labels)
         else   /* a button that shares the next one's label, as LB with RB */
             x += gfx_button(x, THEME_FOOTER_Y + 14, buttons[i]) + 6;
     }
+    hints_right = x;
+}
+
+void ui_footer_free_span(int32_t *left, int32_t *right)
+{
+    *left = hints_right;
+    *right = THEME_RIGHT - badge_width();
 }
 
 static uint32_t load_colour(int percent)
@@ -265,9 +274,27 @@ static uint32_t worst(uint32_t a, uint32_t b)
     return a == THEME_WARN || b == THEME_WARN ? THEME_WARN : a;
 }
 
+/* A reading's colour on the HUD: plain text while it is fine, orange or red only when it isn't (the health dot
+ * says "all fine" once for the lot). */
+static uint32_t calm(uint32_t colour)
+{
+    return colour == THEME_GOOD ? THEME_TEXT : colour;
+}
+
+/* AirPlay's delay, from the phone sending a frame to its showing: paced to ride out hiccups, so longer than a PC
+ * stream's latency by design; worth a colour only well past that. */
+static uint32_t delay_colour(float ms)
+{
+    return ms < 150.0f ? THEME_GOOD : ms < 300.0f ? THEME_WARN : THEME_ERROR;
+}
+
 /* The total of the latency parts known; *partial if the PC's share isn't. -1 if nothing is measured yet. */
 static float latency_total(const HudStats *h, bool *partial)
 {
+    if (h->airplay) {   /* the phone's own timing covers it all */
+        *partial = false;
+        return h->ready && h->delay_ms > 0.0f ? h->delay_ms : -1.0f;
+    }
     *partial = h->host_ms < 0;
     if (!h->ready || h->display_ms < 0)
         return -1.0f;
@@ -278,7 +305,7 @@ static float latency_total(const HudStats *h, bool *partial)
 static const uint32_t HUD_PANEL = 0xC80C0C0E, LOAD_GRAPH = 0xB0FF7A1A;
 
 enum {
-    HUD_X = 12, HUD_Y = 10, HUD_PAD = 12, HUD_ROW = 24, HUD_W = 470,
+    HUD_X = 12, HUD_Y = 10, HUD_PAD = 12, HUD_ROW = 24, HUD_W = 490,
     NET_GRAPH_W = NET_HISTORY * 2, NET_GRAPH_H = 22,
     LATENCY_SCALE_MS = 100,   /* the latency bar's full width */
 };
@@ -336,10 +363,26 @@ static void draw_arrivals(float gx, float gy, const NetStats *net)
     gfx_rect(gx - 1.0f, gy + gh - gh / 3.0f, gw + 1.0f, 1.0f, 0.0f, 0x60FFFFFF);   /* one frame time */
 }
 
+/* The health dot: the worst of frame rate, latency (AirPlay: its delay) and loss (a PC's stream only). */
+static uint32_t hud_health(const HudStats *h, const NetStats *net, float total)
+{
+    if (!h->ready)
+        return THEME_TEXT_3;
+    const uint32_t lat = total < 0 ? THEME_GOOD : h->airplay ? delay_colour(total) : latency_colour(total);
+    return worst(worst(fps_colour(h), h->airplay ? THEME_GOOD : loss_colour(net->loss_pct)), lat);
+}
+
+/* A latency figure's colour: AirPlay's delay or a PC stream's latency. */
+static uint32_t total_colour(const HudStats *h, float total)
+{
+    return h->airplay ? delay_colour(total) : latency_colour(total);
+}
+
 /* One line: health dot, frame rate, latency, ping, loss. */
 typedef struct {
     char fps[24], lat[24], ping[24], loss[24];
 } CompactText;
+enum { COMPACT_PIECES = 13 };
 
 /* The compact line's pieces (into p, 7 of them, their text in t); returns its panel's width. */
 static float compact_pieces(const HudStats *h, const NetStats *net, CompactText *t, Piece *p);
@@ -347,15 +390,13 @@ static float compact_pieces(const HudStats *h, const NetStats *net, CompactText 
 static void draw_compact(const HudStats *h, const NetStats *net)
 {
     CompactText t;
-    Piece p[7];
+    Piece p[COMPACT_PIECES];
     const float w = compact_pieces(h, net, &t, p), hgt = 32.0f;
-    const int n = 7;
+    const int n = COMPACT_PIECES;
     bool partial;
     const float total = latency_total(h, &partial);
     gfx_rect(HUD_X, HUD_Y, w, hgt, hgt / 2, HUD_PANEL);
-    const uint32_t health = h->ready ? worst(worst(fps_colour(h), loss_colour(net->loss_pct)),
-                                             total >= 0 ? latency_colour(total) : THEME_GOOD)
-                                     : THEME_TEXT_3;
+    const uint32_t health = hud_health(h, net, total);
     gfx_circle(HUD_X + HUD_PAD + 4.0f, HUD_Y + hgt / 2, 4.0f, health);
     draw_pieces(HUD_X + HUD_PAD + 16, HUD_Y + 6, p, n);
 }
@@ -365,22 +406,39 @@ static float compact_pieces(const HudStats *h, const NetStats *net, CompactText 
     char *fps = t->fps, *lat = t->lat, *ping = t->ping, *loss = t->loss;
     bool partial;
     const float total = latency_total(h, &partial);
-    snprintf(fps, sizeof t->fps, h->ready ? "%.0f fps" : "-- fps", h->fps);
+    /* Each figure plain (or orange, red), its unit or name quieter: "59 fps · 40 ms · ping 1 ms · loss 0%". */
+    snprintf(fps, sizeof t->fps, h->ready ? "%.0f" : "--", h->fps);
     if (total >= 0)
-        snprintf(lat, sizeof t->lat, "%.0f%s ms", total, partial ? "+" : "");
+        snprintf(lat, sizeof t->lat, "%.0f%s", total, partial ? "+" : "");
     else
-        snprintf(lat, sizeof t->lat, "-- ms");
+        snprintf(lat, sizeof t->lat, "--");
     if (net->rtt_ms >= 0)
-        snprintf(ping, sizeof t->ping, "ping %d ms", net->rtt_ms);
+        snprintf(ping, sizeof t->ping, "%d", net->rtt_ms);
     else
-        snprintf(ping, sizeof t->ping, "ping --");
-    snprintf(loss, sizeof t->loss, net->loss_pct > 0 ? "loss %.1f%%" : "loss 0%%", net->loss_pct);
-    const uint32_t sep = THEME_TEXT_3;
+        snprintf(ping, sizeof t->ping, "--");
+    snprintf(loss, sizeof t->loss, net->loss_pct > 0 ? "%.1f%%" : "0%%", net->loss_pct);
+    const uint32_t sep = THEME_TEXT_3, unit = THEME_TEXT_3;
+    const char *const dot = "   \xC2\xB7   ";
+    if (h->airplay) {   /* "60 fps · 120 ms · 12.9 Mbit/s": no ping or loss over AirPlay */
+        if (h->kbit_s > 0)
+            snprintf(ping, sizeof t->ping, "%.1f", h->kbit_s / 1000.0f);
+        else
+            snprintf(ping, sizeof t->ping, "--");
+        const Piece a[COMPACT_PIECES] = {
+            { fps, h->ready ? calm(fps_colour(h)) : THEME_TEXT_3 }, { " fps", unit }, { dot, sep },
+            { lat, total >= 0 ? calm(delay_colour(total)) : THEME_TEXT_3 }, { " ms", unit }, { dot, sep },
+            { ping, h->kbit_s > 0 ? THEME_TEXT : THEME_TEXT_3 }, { " Mbit/s", unit },
+            { "", unit }, { "", unit }, { "", unit }, { "", unit }, { "", unit },
+        };
+        for (int i = 0; i < COMPACT_PIECES; i++)
+            out[i] = a[i];
+        return (float)(pieces_width(a, COMPACT_PIECES) + 2 * HUD_PAD + 16);
+    }
     const Piece p[] = {
-        { fps, h->ready ? fps_colour(h) : THEME_TEXT_3 }, { "  \xC2\xB7  ", sep },
-        { lat, total >= 0 ? latency_colour(total) : THEME_TEXT_3 }, { "  \xC2\xB7  ", sep },
-        { ping, net->rtt_ms >= 0 ? ping_colour(net->rtt_ms) : THEME_TEXT_3 }, { "  \xC2\xB7  ", sep },
-        { loss, loss_colour(net->loss_pct) },
+        { fps, h->ready ? calm(fps_colour(h)) : THEME_TEXT_3 }, { " fps", unit }, { dot, sep },
+        { lat, total >= 0 ? calm(latency_colour(total)) : THEME_TEXT_3 }, { " ms", unit }, { dot, sep },
+        { "ping ", unit }, { ping, net->rtt_ms >= 0 ? calm(ping_colour(net->rtt_ms)) : THEME_TEXT_3 }, { " ms", unit },
+        { dot, sep }, { "loss ", unit }, { loss, calm(loss_colour(net->loss_pct)) }, { "", unit },
     };
     const int n = (int)(sizeof p / sizeof p[0]);
     for (int i = 0; i < n; i++)
@@ -389,7 +447,7 @@ static float compact_pieces(const HudStats *h, const NetStats *net, CompactText 
 }
 
 /* The graphs' common frame, right-aligned on a row. */
-enum { TEMP_X = 210, GRAPH_W = HUD_HISTORY * 2, GRAPH_H = 22, GRAPH_ROW = 30, LATENCY_GRAPH_H = 44, LATENCY_GRAPH_MS = 80 };
+enum { GRAPH_W = HUD_HISTORY * 2, GRAPH_H = 22, GRAPH_ROW = 30, LATENCY_GRAPH_H = 44, LATENCY_GRAPH_MS = 80 };
 
 static void graph_back(float gx, float gy, float gh)
 {
@@ -439,13 +497,30 @@ static void draw_load_graph(float gx, float gy, const uint8_t *load, const uint8
     }
 }
 
-/* Headline; then rows of a label and value on the left and a graph on the right: latency (with its parts' legend
- * under it), network, CPU, GPU; and any trouble of the last five seconds. */
+/* Headline, a divider; then rows of a quiet label, its figures in one column after it and a graph on the right:
+ * latency (with its parts' legend under it), network, CPU, GPU; and any trouble of the last five seconds. Figures
+ * are plain text while fine and orange or red when not; units and the less important figures are quieter. */
+enum { LABEL_W = 84, HEAD_GAP = 12, LEGEND_SWATCH = 8 };
+
 /* The detailed panel's height: one more row while there's trouble to list. */
 static float detailed_height(const HudStats *h)
 {
     const bool trouble = h->dropped || h->errors || h->audio_gaps;
-    return (float)(2 * HUD_PAD + HUD_ROW + 4 + (LATENCY_GRAPH_H + 10) + 3 * GRAPH_ROW + (trouble ? HUD_ROW : 0) - 6);
+    return (float)(2 * HUD_PAD + HUD_ROW + HEAD_GAP + (LATENCY_GRAPH_H + 10) + 3 * GRAPH_ROW +
+                   (trouble ? HUD_ROW + 6 : 0) - 6);
+}
+
+/* A row's label, quiet, at the panel's left. */
+static void row_label(int32_t x, int32_t y, const char *label)
+{
+    gfx_text(x, y, 1, THEME_TEXT_3, label);
+}
+
+/* A temperature: quiet while it is fine. */
+static uint32_t temperature_text(float c)
+{
+    const uint32_t colour = temperature_colour(c);
+    return colour == THEME_TEXT_2 ? THEME_TEXT_3 : colour;
 }
 
 static void draw_detailed(const HudStats *h, const PerfReadings *perf, const NetStats *net, const HudHistory *hist)
@@ -454,54 +529,61 @@ static void draw_detailed(const HudStats *h, const PerfReadings *perf, const Net
     const bool trouble = h->dropped || h->errors || h->audio_gaps;
     const float panel_h = detailed_height(h);
     gfx_rect(HUD_X, HUD_Y, HUD_W + 2 * HUD_PAD, panel_h, 10.0f, HUD_PANEL);
-    const int32_t x = HUD_X + HUD_PAD, right = x + HUD_W;
+    const int32_t x = HUD_X + HUD_PAD, vx = x + LABEL_W, right = x + HUD_W;
     const float gx = (float)(right - GRAPH_W);
     int32_t y = HUD_Y + HUD_PAD;
 
-    /* Headline: health and frame rate; the stream's format on the right. */
+    /* Headline: health and frame rate of the target; the stream's format on the right. */
     bool partial;
     const float total = latency_total(h, &partial);
-    const uint32_t health = h->ready ? worst(worst(fps_colour(h), loss_colour(net->loss_pct)),
-                                             total >= 0 ? latency_colour(total) : THEME_GOOD)
-                                     : THEME_TEXT_3;
+    const uint32_t health = hud_health(h, net, total);
     gfx_circle((float)x + 5.0f, (float)y + 10.0f, 5.0f, health);
     snprintf(a, sizeof a, h->ready ? "%.0f" : "--", h->fps);
-    snprintf(b, sizeof b, " of %.0f fps", h->target_fps);
-    const Piece head[] = { { a, h->ready ? fps_colour(h) : THEME_TEXT_3 }, { b, THEME_TEXT_2 } };
+    snprintf(b, sizeof b, " / %.0f fps", h->target_fps);
+    const Piece head[] = { { a, h->ready ? calm(fps_colour(h)) : THEME_TEXT_3 }, { b, THEME_TEXT_3 } };
     draw_pieces(x + 18, y, head, 2);
     char quantiser[24] = "";
     if (h->qp >= 0)
-        snprintf(quantiser, sizeof quantiser, "  QP %d", h->qp);
-    snprintf(text, sizeof text, "%dp%s%s%s%s", h->height,
-             h->mpeg2 ? "  MPEG-2" : h->cabac < 0 ? "" : h->cabac ? "  CABAC" : "  CAVLC",
-             h->stream_kind == STREAM_LEAN ? " lean" : h->stream_kind == STREAM_NO_DEBLOCK ? " no-deblock" : "",
-             h->fast_decode ? "  skip deblock" : "", quantiser);
+        snprintf(quantiser, sizeof quantiser, "  \xC2\xB7  QP %d", h->qp);
+    if (h->airplay)   /* a phone's screen: its own size (upright, often), the entropy coder, the decoder's threads */
+        snprintf(text, sizeof text, "%d\xC3\x97%d%s  \xC2\xB7  %d threads", h->width, h->height,
+                 h->cabac < 0 ? "" : h->cabac ? "  \xC2\xB7  CABAC" : "  \xC2\xB7  CAVLC", h->threads);
+    else
+        snprintf(text, sizeof text, "%dp%s%s%s%s", h->height,
+                 h->mpeg2 ? "  \xC2\xB7  MPEG-2" : h->cabac < 0 ? "" : h->cabac ? "  \xC2\xB7  CABAC" : "  \xC2\xB7  CAVLC",
+                 h->stream_kind == STREAM_LEAN ? " lean" : h->stream_kind == STREAM_NO_DEBLOCK ? " no-deblock" : "",
+                 h->fast_decode ? "  \xC2\xB7  skip deblock" : "", quantiser);
     gfx_text_right(right, y, 1, THEME_TEXT_3, text);
-    y += HUD_ROW + 4;
+    y += HUD_ROW;
+    gfx_rect((float)x, (float)y + 1.0f, (float)HUD_W, 1.0f, 0.0f, 0x1CFFFFFF);
+    y += HEAD_GAP;
 
     /* Latency: the total and a graph of each frame's, then its parts' legend with the last second's averages. */
     if (total >= 0)
         snprintf(a, sizeof a, "%.0f%s", total, partial ? "+" : "");
     else
         snprintf(a, sizeof a, "--");
-    const Piece lat[] = { { "Latency ", THEME_TEXT_2 }, { a, total >= 0 ? latency_colour(total) : THEME_TEXT_3 },
-                          { " ms", THEME_TEXT_2 } };
-    draw_pieces(x, y, lat, 3);
+    row_label(x, y, h->airplay ? "Delay" : "Latency");
+    const Piece lat[] = { { a, total >= 0 ? calm(total_colour(h, total)) : THEME_TEXT_3 }, { " ms", THEME_TEXT_3 } };
+    draw_pieces(vx, y, lat, 2);
     draw_latency_graph(gx, (float)y, hist);
     y += 24;
     const float parts[4] = { h->host_ms > 0 ? h->host_ms : 0.0f, h->net_ms, h->decode_ms,
                              h->display_ms > 0 ? h->display_ms : 0.0f };
-    /* The legend: each part's name and value in its colour in the graph. */
+    /* The legend: a swatch in each part's colour in the graph, its name, its value. */
     int32_t lx = x;
-    for (int i = 0; i < 4; i++) {
+    for (int i = h->airplay ? 1 : 0; i < 4; i++) {
         if (i == 0 && h->host_ms < 0)
-            snprintf(text, sizeof text, "%s ?", part_names[i]);
+            snprintf(a, sizeof a, " ?");
         else if (!h->ready || (i == 3 && h->display_ms < 0))
-            snprintf(text, sizeof text, "%s --", part_names[i]);
+            snprintf(a, sizeof a, " --");
         else
-            snprintf(text, sizeof text, "%s %.0f", part_names[i], parts[i]);
-        gfx_text(lx, y, 1, part_colours[i], text);
-        lx += gfx_text_width(text, 1) + 14;
+            snprintf(a, sizeof a, " %.0f", parts[i]);
+        gfx_rect((float)lx, (float)y + 7.0f, LEGEND_SWATCH, LEGEND_SWATCH, 2.0f, part_colours[i]);
+        lx += LEGEND_SWATCH + 5;
+        const char *name = h->airplay && i == 1 ? "queue" : part_names[i];
+        const Piece part[] = { { name, THEME_TEXT_3 }, { a, THEME_TEXT_2 } };
+        lx = draw_pieces(lx, y, part, 2) + 11;
     }
     y += LATENCY_GRAPH_H + 10 - 24;
 
@@ -511,11 +593,27 @@ static void draw_detailed(const HudStats *h, const PerfReadings *perf, const Net
     else
         snprintf(a, sizeof a, "--");
     snprintf(b, sizeof b, net->loss_pct > 0 ? "%.1f%%" : "0%%", net->loss_pct);
-    const Piece netp[] = {
-        { "Ping ", THEME_TEXT_2 }, { a, net->rtt_ms >= 0 ? ping_colour(net->rtt_ms) : THEME_TEXT_3 },
-        { " ms   Loss ", THEME_TEXT_2 }, { b, loss_colour(net->loss_pct) },
-    };
-    draw_pieces(x, y, netp, 4);   /* lost frames show in the graph, as red bars */
+    if (h->airplay) {
+        /* The stream: its rate and the most frames that waited for the decoder; frames reaching it, in the graph. */
+        if (h->kbit_s > 0)
+            snprintf(a, sizeof a, "%.1f", h->kbit_s / 1000.0f);
+        else
+            snprintf(a, sizeof a, "--");
+        snprintf(b, sizeof b, "%d", h->queued_peak);
+        row_label(x, y, "Stream");
+        const Piece air[] = {
+            { a, h->kbit_s > 0 ? THEME_TEXT : THEME_TEXT_3 }, { " Mbit/s   ", THEME_TEXT_3 },
+            { b, h->queued_peak >= 2 ? THEME_WARN : THEME_TEXT }, { " waiting", THEME_TEXT_3 },
+        };
+        draw_pieces(vx, y, air, 4);
+    } else {
+        row_label(x, y, "Network");
+        const Piece netp[] = {
+            { a, net->rtt_ms >= 0 ? calm(ping_colour(net->rtt_ms)) : THEME_TEXT_3 }, { " ms ping   ", THEME_TEXT_3 },
+            { b, calm(loss_colour(net->loss_pct)) }, { " loss", THEME_TEXT_3 },
+        };
+        draw_pieces(vx, y, netp, 4);   /* lost frames show in the graph, as red bars */
+    }
     draw_arrivals(gx, (float)y + 1.0f, net);
     y += GRAPH_ROW;
 
@@ -530,13 +628,13 @@ static void draw_detailed(const HudStats *h, const PerfReadings *perf, const Net
         snprintf(c, sizeof c, "%.0f\xC2\xB0" "C", perf->temp_cpu);
     /* One hardware thread near 100% is normal (the decode thread); colour the peak only when it is pinned. */
     const uint32_t peak_colour = peak >= 99 ? THEME_ERROR : peak >= 95 ? THEME_WARN : THEME_TEXT_2;
+    row_label(x, y, "CPU");
     const Piece cpu[] = {
-        { "CPU ", THEME_TEXT_2 }, { a, perf->cpu_average >= 0 ? load_colour(perf->cpu_average) : THEME_TEXT_3 },
-        { "  peak ", THEME_TEXT_3 }, { b, peak >= 0 ? peak_colour : THEME_TEXT_3 },
+        { a, perf->cpu_average >= 0 ? calm(load_colour(perf->cpu_average)) : THEME_TEXT_3 },
+        { "   peak ", THEME_TEXT_3 }, { b, peak >= 0 ? peak_colour : THEME_TEXT_3 },
     };
-    draw_pieces(x, y, cpu, 4);
-    gfx_text(x + TEMP_X, y, 1,
-             temperature_colour(perf->temp_cpu) == THEME_TEXT_2 ? THEME_TEXT_3 : temperature_colour(perf->temp_cpu), c);
+    draw_pieces(vx, y, cpu, 3);
+    gfx_text_right((int32_t)gx - 14, y, 1, temperature_text(perf->temp_cpu), c);
     draw_load_graph(gx, (float)y + 1.0f, hist->cpu, hist->cpu_peak, hist->load_count, hist->load_next);
     y += GRAPH_ROW;
 
@@ -545,14 +643,13 @@ static void draw_detailed(const HudStats *h, const PerfReadings *perf, const Net
     c[0] = 0;
     if (perf->temp_gpu > 0)
         snprintf(c, sizeof c, "%.0f\xC2\xB0" "C", perf->temp_gpu);
-    const Piece gpu[] = { { "GPU ", THEME_TEXT_2 }, { a, perf->gpu >= 0 ? load_colour(perf->gpu) : THEME_TEXT_3 } };
-    draw_pieces(x, y, gpu, 2);
-    gfx_text(x + TEMP_X, y, 1,
-             temperature_colour(perf->temp_gpu) == THEME_TEXT_2 ? THEME_TEXT_3 : temperature_colour(perf->temp_gpu), c);
+    row_label(x, y, "GPU");
+    gfx_text(vx, y, 1, perf->gpu >= 0 ? calm(load_colour(perf->gpu)) : THEME_TEXT_3, a);
+    gfx_text_right((int32_t)gx - 14, y, 1, temperature_text(perf->temp_gpu), c);
     draw_load_graph(gx, (float)y + 1.0f, hist->gpu, NULL, hist->load_count, hist->load_next);
     y += GRAPH_ROW;
 
-    /* Trouble, only when there is some. */
+    /* Trouble, only when there is some: on an orange tint across the panel. */
     if (trouble) {
         text[0] = 0;
         size_t n = 0;
@@ -562,8 +659,9 @@ static void draw_detailed(const HudStats *h, const PerfReadings *perf, const Net
             n += (size_t)snprintf(text + n, sizeof text - n, "%u decode errors   ", (unsigned)h->errors);
         if (h->audio_gaps && n < sizeof text)
             snprintf(text + n, sizeof text - n, "%u audio gaps", (unsigned)h->audio_gaps);
-        gfx_text(x, y, 1, THEME_WARN, text);
-        gfx_text_right(right, y, 1, THEME_TEXT_3, "last 5 s");
+        gfx_rect((float)x - 6.0f, (float)y - 2.0f, (float)HUD_W + 12.0f, (float)HUD_ROW + 4.0f, 6.0f, 0x24FFD14A);
+        gfx_text(x + 4, y, 1, THEME_WARN, text);
+        gfx_text_right(right - 4, y, 1, THEME_TEXT_3, "last 5 s");
     }
 }
 
@@ -579,7 +677,7 @@ void ui_draw_stats(int mode, int corner, int size, const HudStats *hud, const Pe
     float w, hgt;
     if (mode == STATS_COMPACT) {
         CompactText t;
-        Piece p[7];
+        Piece p[COMPACT_PIECES];
         w = compact_pieces(hud, net, &t, p);
         hgt = 32.0f;
     } else {

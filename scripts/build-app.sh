@@ -22,6 +22,9 @@ apply_patch /work/third_party/moonlight-tv/core/moonlight-common-c \
 # this version, plus LiPreferLegacyVideoFormats.
 apply_patch /work/third_party/moonlight-tv/core/moonlight-common-c \
   /work/patches/moonlight-common-c-legacy-codecs.patch
+# AirPlay's receiver on the console: playfair and byteutils on a big-endian CPU, mDNS without multicast reception,
+# no recvmsg, a non-blocking mirror socket (XAM's receive timeouts can lose data) and a check on frame sizes.
+apply_patch /work/third_party/uxplay /work/patches/uxplay-xenon.patch
 make -C /work/third_party/xsdk TOOLCHAIN=/opt/xsdk-gcc/bin/powerpc-xsdk-elf- build/host/libxsc.so >/dev/null
 cmake -S /work/app -B /work/build/app -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE=/work/third_party/xsdk/cmake/xsdk.cmake -DXSDK_TOOLCHAIN=/opt/xsdk-gcc \

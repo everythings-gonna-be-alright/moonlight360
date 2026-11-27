@@ -262,6 +262,21 @@ void discover_get(int i, char *address, size_t address_size, char *name, size_t 
     snprintf(name, name_size, "%s", i == 0 ? "GAMING-PC" : "living-room");
 }
 void discover_stop(void) {}
+/* AirPlay's receiver, as it shows once it's up (preview_airplay_state for the other states). */
+#include "airplay.h"
+static AirplayState preview_airplay_state = AIRPLAY_READY;
+static const char *preview_airplay_model = "iPhone17,1";
+void airplay_get_view(AirplayView *v)
+{
+    memset(v, 0, sizeof *v);
+    v->state = preview_airplay_state;
+    snprintf(v->name, sizeof v->name, "Moonlight 360");
+    snprintf(v->address, sizeof v->address, "192.168.1.50");
+    if (v->state == AIRPLAY_CONNECTED) {
+        snprintf(v->sender, sizeof v->sender, "%s", strncmp(preview_airplay_model, "iPad", 4) ? "iPhone" : "iPad");
+        snprintf(v->model, sizeof v->model, "%s", preview_airplay_model);
+    }
+}
 size_t logbuf_recent(char *out, size_t size)
 {
     return (size_t)snprintf(out, size, "%s",
@@ -449,7 +464,7 @@ static void fresh_shots(const char *dir)
     static Config config = { .host = "192.168.1.100", .width = 1920, .height = 1080, .fps = 60,
                              .bitrate_kbps = 30000, .fast_decode = false, .low_latency = true, .decode = true,
                              .draw = true, .audio_packet_ms = 20, .packet_size = 1392, .slices = 24, .app_id = 3,
-                             .recent_id = { 3, 6, 4, 5 }, .show_recent = true, .ui_sounds = true,
+                             .recent_id = { 3, 6, 4, 5 }, .show_recent = true, .airplay = true, .airplay_name = "Moonlight 360", .airplay_height = 1080, .airplay_fps = 60, .ui_sounds = true,
                              .stats_mode = STATS_COMPACT, .look = LOOK_FRESH,
                              .recent_name = { "Red Dead Redemption 2", "Cyberpunk 2077", "Grand Theft Auto VI",
                                               "Forza Horizon 6" } };
@@ -479,6 +494,14 @@ static void fresh_shots(const char *dir)
     menu_set_message("Disconnected. \"Red Dead Redemption 2\" is still running on the PC: Connect resumes it.");
     shot_settled(dir, "fresh-5b-message", 20);
     menu_set_message(NULL);
+    preview_airplay_state = AIRPLAY_CONNECTED;   /* a phone connected over AirPlay: a badge, then the quiet line */
+    shot_settled(dir, "fresh-5c-airplay-connected", 40);
+    shot_settled(dir, "fresh-5d-airplay-connected-later", 300);
+    preview_airplay_model = "iPad13,4";   /* an iPad: the chip shows a tablet */
+    shot_settled(dir, "fresh-5f-airplay-ipad", 2);
+    preview_airplay_model = "iPhone17,1";
+    preview_airplay_state = AIRPLAY_READY;
+    shot_settled(dir, "fresh-5e-airplay-disconnected", 40);
     press(INPUT_GAMEPAD_RIGHT_SHOULDER);   /* Settings: on the sections */
     shot_settled(dir, "fresh-6-settings-sections", 20);
     press(INPUT_GAMEPAD_A);                /* into Quality */
@@ -508,6 +531,28 @@ static void fresh_shots(const char *dir)
     press(INPUT_GAMEPAD_DPAD_DOWN);
     press(INPUT_GAMEPAD_A);
     shot_settled(dir, "fresh-9-look", 20);
+    press(INPUT_GAMEPAD_B);
+    press(INPUT_GAMEPAD_DPAD_DOWN);
+    press(INPUT_GAMEPAD_A);                /* into AirPlay */
+    shot_settled(dir, "fresh-10-airplay", 20);
+    press(INPUT_GAMEPAD_DPAD_DOWN);
+    press(INPUT_GAMEPAD_DPAD_DOWN);
+    shot_settled(dir, "fresh-10b-airplay-picture", 20);
+    press(INPUT_GAMEPAD_DPAD_DOWN);
+    press(INPUT_GAMEPAD_DPAD_DOWN);
+    press(INPUT_GAMEPAD_DPAD_RIGHT);
+    press(INPUT_GAMEPAD_DPAD_RIGHT);
+    press(INPUT_GAMEPAD_DPAD_RIGHT);
+    press(INPUT_GAMEPAD_DPAD_RIGHT);
+    shot_settled(dir, "fresh-10c-airplay-delay", 20);
+    preview_airplay_state = AIRPLAY_CONNECTED;
+    shot_settled(dir, "fresh-10d-airplay-connected", 60);
+    preview_airplay_state = AIRPLAY_READY;
+    for (int i = 0; i < 4; i++)
+        press(INPUT_GAMEPAD_DPAD_UP);
+    press(INPUT_GAMEPAD_B);
+    press(INPUT_GAMEPAD_DPAD_UP);
+    press(INPUT_GAMEPAD_A);                /* back in Look, as before */
     press(INPUT_GAMEPAD_RIGHT_SHOULDER);   /* RB: About, from inside a section */
     shot_settled(dir, "fresh-11-about", 20);
     press(INPUT_GAMEPAD_RIGHT_SHOULDER);   /* round to Play */
@@ -1261,7 +1306,7 @@ int main(int argc, char **argv)
     if (argc > 2 && !strcmp(argv[2], "connect")) {
         /* Fresh's connecting screen in motion: a step every 50 frames; every 2nd frame as connect-NNNN.png. */
         static Config c = { .look = LOOK_FRESH, .host = "192.168.1.100", .width = 1920, .height = 1080, .fps = 60,
-                            .bitrate_kbps = 30000, .decode = true, .draw = true, .app_id = 3, .show_recent = true,
+                            .bitrate_kbps = 30000, .decode = true, .draw = true, .app_id = 3, .show_recent = true, .airplay = true, .airplay_name = "Moonlight 360", .airplay_height = 1080, .airplay_fps = 60,
                             .recent_id = { 3, 6, 4, 5 },
                             .recent_name = { "Red Dead Redemption 2", "Cyberpunk 2077", "Grand Theft Auto VI",
                                              "Forza Horizon 6" } };
@@ -1297,7 +1342,7 @@ int main(int argc, char **argv)
                             .height = 1080, .fps = 60, .bitrate_kbps = 30000, .decode = true, .draw = true,
                             .audio_packet_ms = 20, .packet_size = 1392, .slices = 24, .app_id = 3, .low_latency = true,
                             .stats_mode = 1, .host_mac = "a8:5e:45:1c:2b:7f", .ui_sounds = true, .rumble = true,
-                            .show_recent = true, .recent_id = { 3, 6, 4, 5 },
+                            .show_recent = true, .airplay = true, .airplay_name = "Moonlight 360", .airplay_height = 1080, .airplay_fps = 60, .recent_id = { 3, 6, 4, 5 },
                             .recent_name = { "Red Dead Redemption 2", "Cyberpunk 2077", "Grand Theft Auto VI",
                                              "Forza Horizon 6" } };
         menu_open(&c, "moonlight.ini");
@@ -1380,7 +1425,7 @@ int main(int argc, char **argv)
     static Config config = { .host = "192.168.1.100", .app = "Desktop", .width = 1920, .height = 1080, .fps = 60,
                              .bitrate_kbps = 20000, .fast_decode = false, .decode = true, .draw = true,
                              .audio_packet_ms = 20, .packet_size = 1392, .slices = 24, .app_id = 3,
-                             .recent_id = { 3, 6, 4, 5 }, .show_recent = true, .look = LOOK_CLASSIC,
+                             .recent_id = { 3, 6, 4, 5 }, .show_recent = true, .airplay = true, .airplay_name = "Moonlight 360", .airplay_height = 1080, .airplay_fps = 60, .look = LOOK_CLASSIC,
                              .recent_name = { "Red Dead Redemption 2", "Cyberpunk 2077", "Grand Theft Auto VI",
                                               "Forza Horizon 6" } };
     snprintf(config.app, sizeof config.app, "Red Dead Redemption 2");
@@ -1571,6 +1616,26 @@ int main(int argc, char **argv)
     gfx_frame_begin(W, H);
     ui_draw_stats(STATS_DETAILED, HUD_BOTTOM_RIGHT, HUD_SMALL, &troubled, &perf, &bad, &hist);
     snprintf(path, sizeof path, "%s/12-stats-trouble.png", dir);
+    write_png(path);
+
+    /* A phone mirrored over AirPlay: its own figures, no ping or loss (a run 2026-11-26: 498x1080 upright, CABAC). */
+    const HudStats phone = { .ready = true, .fps = 58, .target_fps = 60, .width = 498, .height = 1080, .cabac = 1,
+                             .qp = -1, .host_ms = -1, .net_ms = 2, .decode_ms = 17, .display_ms = 38, .airplay = true,
+                             .kbit_s = 12871, .threads = 3, .queued_peak = 1, .delay_ms = 118 };
+    static NetStats quiet;
+    quiet = net;
+    quiet.rtt_ms = -1;
+    clear();
+    fake_game();
+    gfx_frame_begin(W, H);
+    ui_draw_stats(STATS_DETAILED, HUD_TOP_LEFT, HUD_MEDIUM, &phone, &perf, &quiet, &hist);
+    snprintf(path, sizeof path, "%s/13-stats-airplay.png", dir);
+    write_png(path);
+    clear();
+    fake_game();
+    gfx_frame_begin(W, H);
+    ui_draw_stats(STATS_COMPACT, HUD_TOP_LEFT, HUD_MEDIUM, &phone, &perf, &quiet, &hist);
+    snprintf(path, sizeof path, "%s/14-stats-airplay-compact.png", dir);
     write_png(path);
 
     static Config empty = { .app = "Desktop", .width = 1280, .height = 720, .fps = 30, .bitrate_kbps = 8000,

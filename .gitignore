@@ -1,11 +1,31 @@
-# build output, test clips (dev/make_clips.sh makes them), console logs
+# Build output: everything the scripts make goes under build/ (the .xex files, FFmpeg's builds, the menu preview's
+# pictures, the dev server's state and the console's logs)
 /build/
+
+# Console files that end up beside the sources when copied by hand: executables, logs, a recorded AirPlay stream
+*.xex
+*.log
+airplay_record.*
+
+# Test clips: dev/make_clips.sh makes them, dev/bench builds them into decbench
 /dev/bench/data/*.h264
 /dev/bench/data/*.m2v
-*.log
-.DS_Store
 
-# checkouts that aren't used by the build
+# What the dev tools write next to themselves
+/dev/about/preview.png
+__pycache__/
+*.pyc
+/venv/
+/.venv/
+
+# Checkouts that aren't used by the build
 /third_party/libxenon/
 /third_party/moonlight-common-c/
-dev/about/preview.png
+
+# The Mac, editors, and Claude Code's settings for this machine alone
+.DS_Store
+*.swp
+*~
+/.vscode/
+/.idea/
+/.claude/settings.local.json

@@ -45,6 +45,13 @@ typedef struct {
     int theme;          /* the accent colour: an index into themes (theme.c), 0 orange */
     bool auto_resume;   /* on start, reconnect to the last app straight away (main.c) */
     bool show_recent;   /* the Play tab's Recent row */
+    bool airplay;       /* the AirPlay receiver runs while the menu is up */
+    char airplay_name[32];   /* what phones see in Screen Mirroring */
+    /* The screen offered to phones (config_airplay_picture keeps it to these): 1440x1080, the setting's "1440" (portrait at
+     * full height, landscape narrower: 60 fps on the console), 1920x1080 ("1920"), or 1280x720 ("720"). */
+    int airplay_width, airplay_height;
+    int airplay_fps;         /* 60 or 30 */
+    int airplay_delay_ms;    /* the phone's sound held back this long, to meet the picture (0 to 250) */
     int menu_combo;     /* MenuCombo */
     int hud_corner;     /* HudCorner */
     int hud_size;       /* HudSize */
@@ -63,6 +70,8 @@ typedef struct {
 
 /* Reads the file into config (defaults for anything missing). Returns whether a host is set. */
 bool config_load(const char *path, Config *config);
+/* The offered screen made one of the three (see airplay_width). */
+void config_airplay_picture(Config *c);
 /* Writes the whole config back. */
 /* While on, config_save writes nothing: an automatic test changes settings for its run only. */
 void config_set_read_only(bool on);

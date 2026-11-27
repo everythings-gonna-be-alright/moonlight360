@@ -43,7 +43,10 @@ TARGETS = {
     # The AltiVec decode benchmark alone (its chroma-in-C passes give a before and after in one run).
     "decbench_vmx": {
         "launch": "decbench_vmx.xex",
-        "files": {"decbench_vmx.xex": ROOT / "build/bench-xsdk/decbench_vmx.xex"},
+        "files": {"decbench_vmx.xex": ROOT / "build/bench-xsdk/decbench_vmx.xex",
+                  # decbench's "airplay" mode: a phone's stream the app recorded (aprecord=N), saved here from the
+                  # uploaded airplay_record.log. Not a .log, so devlaunch doesn't upload it back.
+                  "airplay_record.h264": ROOT / "build/airplay/airplay_record.h264"},
     },
     "moonlight360": {
         "launch": "moonlight360.xex",
@@ -128,6 +131,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         data = self.rfile.read(length)
         LOGS.mkdir(parents=True, exist_ok=True)
+        # The launcher sends every .log on the console each time it starts, the old ones too: a log that is the
+        # same, byte for byte, as the last one saved under its name is not saved again (three in four were copies).
+        saved = sorted(LOGS.glob(f"*-{name}"))
+        if saved and saved[-1].read_bytes() == data:
+            print(f"log {name} unchanged since {saved[-1].name}", flush=True)
+            return self.reply(b"ok\n")
         out = LOGS / f"{datetime.datetime.now():%Y%m%d-%H%M%S}-{name}"
         out.write_bytes(data)
         print(f"saved log {out} ({len(data)} bytes)", flush=True)

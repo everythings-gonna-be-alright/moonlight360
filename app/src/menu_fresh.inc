@@ -217,6 +217,84 @@ static int f_place(int t)
     return t == TAB_PLAY ? 0 : t == FRESH_ABOUT ? 2 : 1;
 }
 
+/* AirPlay in the header's corner, the whole time it's on, beside the PC (on Play) or alone at the right: a chip like
+ * the PC's, the AirPlay mark and the state (listening, the phone's name when one is connected, starting, failed).
+ * A phone connecting or going is said there for a moment in a white pill, sliding in and staying four seconds, then
+ * the chip is back. right: where it ends; left: how far it may reach (the tabs' end). */
+enum { F_BADGE_IN = 14, F_BADGE_HOLD = 240, F_BADGE_OUT = 24 };
+
+static void f_airplay_chip(int32_t right, int32_t cy, int32_t room, const AirplayView *v, bool connected, float alpha)
+{
+#define F_FADE(c) ((((uint32_t)(((c) >> 24) * alpha)) << 24) | ((c) & 0xFFFFFF))
+    enum { MARK = 20, GAP = 6, PAD = 12 };   /* MARK: ICON_AIRPLAY_SMALL's square */
+    char label[48];
+    if (connected)
+        gfx_fit(label, sizeof label, v->sender[0] ? v->sender : "Phone", 14);
+    else
+        snprintf(label, sizeof label, "%s", v->state == AIRPLAY_READY ? "AirPlay"
+                                          : v->state == AIRPLAY_FAILED ? "AirPlay off" : "AirPlay\xE2\x80\xA6");
+    const uint32_t ink = connected ? F_TEXT : v->state == AIRPLAY_FAILED ? F_ERROR_TEXT : F_TEXT_2;
+    const int32_t cw = PAD + MARK + GAP + f_small_width(label) + PAD + 2;
+    if (cw > room)
+        return;
+    const float bx = (float)(right - cw);
+    gfx_rect(bx, (float)cy - 18.0f, (float)cw, 36.0f, 18.0f, F_FADE(connected ? F_TEXT_3 : F_BORDER));
+    gfx_rect(bx + 1.0f, (float)cy - 17.0f, (float)cw - 2.0f, 34.0f, 17.0f, F_FADE(THEME_BG));
+    /* Connected: the device, by its model (a tablet for an iPad, a laptop for a Mac, else a phone). */
+    const Icon mark = !connected                         ? ICON_AIRPLAY_SMALL
+                      : !strncmp(v->model, "iPad", 4)    ? ICON_TABLET_SMALL
+                      : !strncmp(v->model, "Mac", 3)     ? ICON_LAPTOP_SMALL
+                                                         : ICON_PHONE_SMALL;
+    icon_draw(mark, bx + PAD, (float)(cy - MARK / 2), F_FADE(ink));
+    f_small((int32_t)bx + PAD + MARK + GAP, cy - 8, F_FADE(ink), label);
+#undef F_FADE
+}
+
+static void f_airplay_corner(int32_t right, int32_t cy, int32_t left)
+{
+    static bool was_connected;
+    static uint32_t since;
+    static char news[64];
+    AirplayView v;
+    airplay_get_view(&v);
+    const bool connected = config->airplay && (v.state == AIRPLAY_CONNECTED || v.state == AIRPLAY_MIRRORING);
+    if (connected != was_connected) {
+        was_connected = connected;
+        since = gfx_frame();
+        snprintf(news, sizeof news, "%s %s", v.sender[0] ? v.sender : "Phone", connected ? "connected" : "disconnected");
+    }
+    const int32_t room = right - left;
+    const uint32_t age = since ? gfx_frame() - since : (uint32_t)-1;
+    const uint32_t news_end = F_BADGE_IN + F_BADGE_HOLD + F_BADGE_OUT;
+    const bool news_on = age < news_end;
+    /* The chip once the news has gone, fading in (under a fading pill, the chip's words showed through). */
+    if (!news_on) {
+        if (config->airplay) {
+            const uint32_t after = since ? age - news_end : (uint32_t)-1;
+            f_airplay_chip(right, cy, room, &v, connected, after < F_BADGE_IN ? (float)after / F_BADGE_IN : 1.0f);
+        }
+        return;
+    }
+    /* In: eased down from 10 pixels up; out: a fade. */
+    float t = age < F_BADGE_IN ? (float)age / F_BADGE_IN : 1.0f;
+    t = 1.0f - (1.0f - t) * (1.0f - t);
+    const float fade = age < F_BADGE_IN ? t
+                     : age < F_BADGE_IN + F_BADGE_HOLD ? 1.0f
+                                                       : 1.0f - (float)(age - F_BADGE_IN - F_BADGE_HOLD) / F_BADGE_OUT;
+    const uint32_t a = (uint32_t)(fade * 255.0f) << 24;
+    char text[64];
+    gfx_fit(text, sizeof text, news, 30);
+    for (int n = 28; 8 + ICON_SIZE + 6 + f_small_width(text) + 16 > room && n > 6; n -= 2)
+        gfx_fit(text, sizeof text, news, n);
+    const int32_t cw = 8 + ICON_SIZE + 6 + f_small_width(text) + 16, x = right - cw;
+    const int32_t top = cy - 18 - (int32_t)(10.0f * (1.0f - t));
+    gfx_shadow((float)x, (float)top + 4.0f, (float)cw, 36.0f, 18.0f, 16.0f, (uint32_t)(fade * 0x60) << 24);
+    gfx_rect((float)x, (float)top, (float)cw, 36.0f, 18.0f, a | (F_BUTTON & 0xFFFFFF));
+    /* The mark at its own size (scaled, it smears to one side), on whole pixels. */
+    icon_draw(ICON_AIRPLAY, (float)(x + 8), (float)(top + 18 - ICON_SIZE / 2), a | (F_ON_BUTTON & 0xFFFFFF));
+    f_small(x + 8 + ICON_SIZE + 6, top + 10, a | (F_ON_BUTTON & 0xFFFFFF), text);
+}
+
 static void f_header(int place, bool pc)
 {
     const int32_t cy = THEME_HEADER_Y + 22;
@@ -250,8 +328,11 @@ static void f_header(int place, bool pc)
         x += iw;
     }
 
-    if (!pc)
+    const int32_t tabs_end = x0 + w + 16;
+    if (!pc) {
+        f_airplay_corner(THEME_RIGHT, cy, tabs_end);
         return;
+    }
     /* Which PC: its address, and X to change it. */
     char line[64];
     gfx_fit(line, sizeof line, config->host, 22);
@@ -261,6 +342,7 @@ static void f_header(int place, bool pc)
     gfx_rect(bx + 1.0f, (float)cy - 17.0f, (float)cw - 2.0f, 34.0f, 17.0f, THEME_BG);
     f_small((int32_t)bx + 14, cy - 8, F_TEXT_2, line);
     gfx_button((int32_t)bx + 14 + tw + 10, cy, 'X');
+    f_airplay_corner((int32_t)bx - 10, cy, tabs_end);
 }
 
 /* ---- Play ---- */
@@ -394,26 +476,22 @@ static void f_quality_text(char *out, size_t size)
              config->bitrate_kbps / 1000, config->codec == CODEC_MPEG2 ? "MPEG-2" : "H.264");
 }
 
-/* The main button: white while it's where A goes, dark otherwise. A little raised, like a key: a darker lip under
- * it and a line of light along its top; pressed, it sinks onto the lip and comes back up. */
+/* The main button: flat, white while it's where A goes, dark and edged otherwise; pressed, it dims for a moment. */
 static void f_button(int32_t x, int32_t y, const char *label, bool on)
 {
-    enum { LIP = 5 };
     const int32_t w = gfx_text_width(label, 1) + 26 + 34;
     const float launch = launching ? (float)(gfx_frame() - launch_frame) / LAUNCH_FRAMES : -1.0f;
     const float press = launch >= 0.0f ? sinf(3.14159265f * (launch > 1.0f ? 1.0f : launch)) : 0.0f;
-    const float sink = (float)LIP * press, fx = (float)x, fy = (float)y + sink, r = F_BUTTON_H / 2.0f;
+    const float fx = (float)x, fy = (float)y, r = F_BUTTON_H / 2.0f;
     if (on) {
-        gfx_shadow(fx, (float)y + 14.0f, (float)w, F_BUTTON_H, r, 30.0f, (uint32_t)(0x73 - 0x30 * press) << 24);
-        gfx_rect(fx, (float)y + LIP, (float)w, F_BUTTON_H, r, 0xFFA3A3AB);   /* the lip */
-        gfx_rect(fx, fy, (float)w, F_BUTTON_H, r, 0xFFFFFFFF);               /* the top edge's light */
-        gfx_rect(fx, fy + 1.5f, (float)w, F_BUTTON_H - 1.5f, r - 0.75f, F_BUTTON);
+        gfx_rect(fx, fy, (float)w, F_BUTTON_H, r, F_BUTTON);
+        if (press > 0.0f)
+            gfx_rect(fx, fy, (float)w, F_BUTTON_H, r, (uint32_t)(0x40 * press) << 24);
     } else {
-        gfx_rect(fx, (float)y + LIP, (float)w, F_BUTTON_H, r, 0xFF101012);
         gfx_rect(fx, fy, (float)w, F_BUTTON_H, r, F_BORDER);
         gfx_rect(fx + 1.0f, fy + 1.0f, (float)w - 2.0f, F_BUTTON_H - 2.0f, r - 1.0f, F_SURFACE);
     }
-    gfx_text(x + 26, (int32_t)(fy + 0.5f) + 19, 1, on ? F_ON_BUTTON : F_TEXT_2, label);
+    gfx_text(x + 26, y + 19, 1, on ? F_ON_BUTTON : F_TEXT_2, label);
 }
 
 /* The other recent apps, and All apps at the end; the one the cursor is on lifted and edged, the rest dimmed. */
@@ -630,10 +708,11 @@ static MenuAction f_update_settings(uint16_t p, uint16_t nav, uint32_t pad)
     if (cursor[tab] != before)
         uisound_play(UISOUND_MOVE);
     if (nav & (INPUT_GAMEPAD_DPAD_LEFT | INPUT_GAMEPAD_DPAD_RIGHT)) {
-        if ((item == ITEM_HOST || item == ITEM_FORGET) && (nav & INPUT_GAMEPAD_DPAD_LEFT)) {   /* nothing to change */
+        const bool no_value = item == ITEM_HOST || item == ITEM_FORGET || item == ITEM_AIRPLAY_NAME;
+        if (no_value && (nav & INPUT_GAMEPAD_DPAD_LEFT)) {   /* nothing to change */
             f_in_rail = true;
             uisound_play(UISOUND_BACK);
-        } else if (item != ITEM_HOST && item != ITEM_FORGET) {
+        } else if (!no_value) {
             uisound_play(UISOUND_CHANGE);
             change(item, (nav & INPUT_GAMEPAD_DPAD_LEFT) ? -1 : 1);
         }
@@ -682,6 +761,7 @@ static bool f_toggle_on(int item)
     case ITEM_RUMBLE: return config->rumble;
     case ITEM_WAKE: return config->wake_on_lan;
     case ITEM_SHOW_RECENT: return config->show_recent;
+    case ITEM_AIRPLAY: return config->airplay;
     default: return false;
     }
 }
@@ -738,6 +818,10 @@ static void f_value_text(int item, char *out, size_t size, bool *warn)
         break;
     }
     case ITEM_HOST: snprintf(out, size, "%s", config->host[0] ? config->host : "Not set"); break;
+    case ITEM_AIRPLAY_NAME: snprintf(out, size, "%s", config->airplay_name); break;
+    case ITEM_AIRPLAY_PICTURE: snprintf(out, size, "%s", airplay_picture_name(config)); break;
+    case ITEM_AIRPLAY_FPS: snprintf(out, size, "%d fps", config->airplay_fps); break;
+    case ITEM_AIRPLAY_DELAY: snprintf(out, size, "%d ms", config->airplay_delay_ms); break;
     default: out[0] = 0; break;
     }
 }
@@ -825,7 +909,7 @@ static void f_settings(void)
 {
     /* The sections, the current one marked. */
     static const Icon icons[FRESH_TABS] = { ICONS,      ICON_BITRATE, ICON_HOST, ICON_KEYBOARD, ICON_SPEAKER,
-                                            ICON_THEME, ICON_TEST,    ICONS };
+                                            ICON_THEME, ICON_AIRPLAY, ICON_TEST, ICONS };
     for (int t = 1; t < FRESH_ABOUT; t++) {
         const float y = F_TOP + (float)((t - 1) * 52);
         const bool on = t == tab;
@@ -877,7 +961,7 @@ static void f_settings(void)
             const bool best = item == ITEM_CODEC && config->codec == CODEC_MPEG2;   /* the console's best: green */
             const uint32_t ink = warn ? THEME_WARN : best ? F_GOOD : on ? F_TEXT : F_TEXT_2;
             int32_t vr = right;
-            if (item == ITEM_HOST) {
+            if (item == ITEM_HOST || item == ITEM_AIRPLAY_NAME) {
                 gfx_text_right(vr, ty, 1, on ? F_TEXT : F_TEXT_3, "\xE2\x80\xBA");   /* U+203A */
                 vr -= 22;
             } else if (on) {
@@ -1145,10 +1229,13 @@ static void fresh_draw_menu(uint32_t width, uint32_t height)
         const int item = selected_item();
         const char *const labels[] = { item == ITEM_FORGET ? "Hold to forget"
                                        : item == ITEM_HOST ? "Choose"
+                                       : item == ITEM_AIRPLAY_NAME ? "Rename"
                                        : is_toggle(item)   ? "Toggle"
                                                            : "Change",
                                        "Sections", NULL, "Play \xC2\xB7 About" };
-        ui_draw_hints(item == ITEM_HOST || item == ITEM_FORGET || is_toggle(item) ? "ABLR" : "DBLR", labels);
+        ui_draw_hints(item == ITEM_HOST || item == ITEM_FORGET || item == ITEM_AIRPLAY_NAME || is_toggle(item) ? "ABLR"
+                                                                                                                : "DBLR",
+                      labels);
     }
 }
 

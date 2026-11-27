@@ -1,3 +1,384 @@
+diff --git a/libavcodec/h264_cabac.c b/libavcodec/h264_cabac.c
+index 703b27a..278f5cd 100644
+--- a/libavcodec/h264_cabac.c
++++ b/libavcodec/h264_cabac.c
+@@ -1540,6 +1540,153 @@ static int decode_cabac_mb_mvd(H264SliceContext *sl, int ctxbase, int amvd, int
+     return get_cabac_bypass_sign( &sl->cabac, -mvd );
+ }
+ 
++#if ARCH_PPC
++/* moonlight-xbox360: a motion vector's two differences read in one go, the arithmetic decoder's low, range and place
++ * in the stream in registers from the first bin to the last. decode_cabac_mb_mvd above keeps them in the context's
++ * memory: every bin stores them and the next loads them straight back, which on Xenon waits out the store each time
++ * (a load-hit-store, some 40 cycles), and a difference is up to nine bins of one context followed by a run of bypass
++ * bins. Reading a motion vector and predicting it took 1,900 cycles on the console (decbench, 2026-11-26). The bins
++ * are get_cabac_inline's, get_cabac_bypass's and get_cabac_bypass_sign's, and the values decode_cabac_mb_mvd's. */
++#define XB_REFILL() do { \
++        low += (bs[0] << 9) + (bs[1] << 1) - CABAC_MASK; \
++        bs  += CABAC_BITS / 8; \
++    } while (0)
++/* A bin of the context whose state is st (an int the caller loads and stores). */
++#define XB_GET(bit, st) do { \
++        int s_ = (st), lps_ = ff_h264_lps_range[2 * (range & 0xC0) + s_], m_; \
++        range -= lps_; \
++        m_     = ((range << (CABAC_BITS + 1)) - low) >> 31; \
++        low   -= (range << (CABAC_BITS + 1)) & m_; \
++        range += (lps_ - range) & m_; \
++        s_    ^= m_; \
++        (st)   = (ff_h264_mlps_state + 128)[s_]; \
++        (bit)  = s_ & 1; \
++        m_     = ff_h264_norm_shift[range]; \
++        range <<= m_; \
++        low   <<= m_; \
++        if (!(low & CABAC_MASK)) { \
++            const int i_ = ff_ctz(low) - CABAC_BITS; \
++            const unsigned x_ = -CABAC_MASK + (bs[0] << 9) + (bs[1] << 1); \
++            low += x_ << i_; \
++            bs  += CABAC_BITS / 8; \
++        } \
++    } while (0)
++#define XB_BYPASS(bit) do { \
++        low += low; \
++        if (!(low & CABAC_MASK)) \
++            XB_REFILL(); \
++        if (low < range << (CABAC_BITS + 1)) { \
++            (bit) = 0; \
++        } else { \
++            low  -= range << (CABAC_BITS + 1); \
++            (bit) = 1; \
++        } \
++    } while (0)
++/* One difference: its contexts from base, amvd the neighbours' sum; the value into out, its size (to 70) into
++ * size. `bad` is set on the overflow decode_cabac_mb_mvd reports, and nothing more is read. */
++#define XB_MVD(base, amvd, out, size) do { \
++        int st_ = state[(base) + (((amvd) - 3) >> (INT_BIT - 1)) + (((amvd) - 33) >> (INT_BIT - 1)) + 2], bit_, mvd_ = 1; \
++        XB_GET(bit_, st_); \
++        state[(base) + (((amvd) - 3) >> (INT_BIT - 1)) + (((amvd) - 33) >> (INT_BIT - 1)) + 2] = st_; \
++        if (!bit_) { \
++            (out) = (size) = 0; \
++            break; \
++        } \
++        /* 1 to 3 have a context each; from 4 on one context serves, its state kept in st_ through the run. */ \
++        for (int ctx_ = (base) + 3; mvd_ < 4; ctx_++) { \
++            st_ = state[ctx_]; \
++            XB_GET(bit_, st_); \
++            state[ctx_] = st_; \
++            if (!bit_) \
++                break; \
++            mvd_++; \
++        } \
++        if (mvd_ >= 4) { \
++            st_ = state[(base) + 6]; \
++            while (mvd_ < 9) { \
++                XB_GET(bit_, st_); \
++                if (!bit_) \
++                    break; \
++                mvd_++; \
++            } \
++            state[(base) + 6] = st_; \
++        } \
++        if (mvd_ >= 9) { \
++            int k_ = 3; \
++            for (;;) { \
++                XB_BYPASS(bit_); \
++                if (!bit_) \
++                    break; \
++                mvd_ += 1 << k_; \
++                if (++k_ > 24) { \
++                    bad = 1; \
++                    break; \
++                } \
++            } \
++            if (bad) \
++                break; \
++            while (k_--) { \
++                XB_BYPASS(bit_); \
++                mvd_ += bit_ << k_; \
++            } \
++            (size) = mvd_ < 70 ? mvd_ : 70; \
++        } else { \
++            (size) = mvd_; \
++        } \
++        /* The sign, as get_cabac_bypass_sign(c, -mvd). */ \
++        low += low; \
++        if (!(low & CABAC_MASK)) \
++            XB_REFILL(); \
++        { \
++            int r_ = range << (CABAC_BITS + 1), m_; \
++            low -= r_; \
++            m_   = low >> 31; \
++            low += r_ & m_; \
++            (out) = (-mvd_ ^ m_) - m_; \
++        } \
++    } while (0)
++
++static av_always_inline int xenon_decode_mvd_pair(H264SliceContext *sl, int amvd0, int amvd1, int *mxd, int *myd,
++                                                  int *mpx, int *mpy)
++{
++    int low = sl->cabac.low, range = sl->cabac.range, bad = 0;
++    const uint8_t *bs = sl->cabac.bytestream;
++    uint8_t *const state = sl->cabac_state;
++    int dx = 0, dy = 0, sx = 0, sy = 0;
++
++    XB_MVD(40, amvd0, dx, sx);
++    if (!bad)
++        XB_MVD(47, amvd1, dy, sy);
++    sl->cabac.low        = low;
++    sl->cabac.range      = range;
++    sl->cabac.bytestream = bs;
++    if (bad) {
++        av_log(sl->h264->avctx, AV_LOG_ERROR, "overflow in decode_cabac_mb_mvd\n");
++        return AVERROR_INVALIDDATA;
++    }
++    *mxd = dx;
++    *myd = dy;
++    *mpx = sx;
++    *mpy = sy;
++    return 0;
++}
++
++#define DECODE_CABAC_MB_MVD(sl, list,  n )\
++{\
++    int amvd0 = sl->mvd_cache[list][scan8[n] - 1][0] +\
++                sl->mvd_cache[list][scan8[n] - 8][0];\
++    int amvd1 = sl->mvd_cache[list][scan8[n] - 1][1] +\
++                sl->mvd_cache[list][scan8[n] - 8][1];\
++    int mxd, myd;\
++\
++    if (ff_xenon_prof)\
++        ff_xenon_head_prof[XHEAD_MVDS]++;\
++    if (xenon_decode_mvd_pair(sl, amvd0, amvd1, &mxd, &myd, &mpx, &mpy) < 0)\
++        return AVERROR_INVALIDDATA; \
++    mx += mxd;\
++    my += myd;\
++}
++#else
+ #define DECODE_CABAC_MB_MVD(sl, list,  n )\
+ {\
+     int amvd0 = sl->mvd_cache[list][scan8[n] - 1][0] +\
+@@ -1547,6 +1694,8 @@ static int decode_cabac_mb_mvd(H264SliceContext *sl, int ctxbase, int amvd, int
+     int amvd1 = sl->mvd_cache[list][scan8[n] - 1][1] +\
+                 sl->mvd_cache[list][scan8[n] - 8][1];\
+ \
++    if (ff_xenon_prof)\
++        ff_xenon_head_prof[XHEAD_MVDS]++;\
+     int mxd = decode_cabac_mb_mvd(sl, 40, amvd0, &mpx);\
+     int myd = decode_cabac_mb_mvd(sl, 47, amvd1, &mpy);\
+     if (mxd == INT_MIN || myd == INT_MIN) \
+@@ -1554,6 +1703,7 @@ static int decode_cabac_mb_mvd(H264SliceContext *sl, int ctxbase, int amvd, int
+     mx += mxd;\
+     my += myd;\
+ }
++#endif
+ 
+ static av_always_inline int get_cabac_cbf_ctx(H264SliceContext *sl,
+                                               int cat, int idx, int max_coeff,
+@@ -1587,6 +1737,33 @@ static av_always_inline int get_cabac_cbf_ctx(H264SliceContext *sl,
+     return base_ctx[cat] + ctx;
+ }
+ 
++#if ARCH_PPC
++/* get_cabac_inline (cabac_functions.h) with the context's state in *state, an int the caller keeps in a register. */
++static av_always_inline int xenon_get_cabac_reg(CABACContext *c, int *state)
++{
++    int s = *state;
++    int RangeLPS = ff_h264_lps_range[2 * (c->range & 0xC0) + s];
++    int bit, lps_mask;
++
++    c->range -= RangeLPS;
++    lps_mask = ((c->range << (CABAC_BITS + 1)) - c->low) >> 31;
++
++    c->low -= (c->range << (CABAC_BITS + 1)) & lps_mask;
++    c->range += (RangeLPS - c->range) & lps_mask;
++
++    s ^= lps_mask;
++    *state = (ff_h264_mlps_state + 128)[s];
++    bit = s & 1;
++
++    lps_mask = ff_h264_norm_shift[c->range];
++    c->range <<= lps_mask;
++    c->low <<= lps_mask;
++    if (!(c->low & CABAC_MASK))
++        refill2(c);
++    return bit;
++}
++#endif
++
+ static av_always_inline void
+ decode_cabac_residual_internal(const H264Context *h, H264SliceContext *sl,
+                                int16_t *block,
+@@ -1656,6 +1833,30 @@ decode_cabac_residual_internal(const H264Context *h, H264SliceContext *sl,
+ #endif
+ #else
+ #define CC &sl->cabac
++#endif
++/* moonlight-xbox360: on PowerPC, get_cabac is compiled out of line, so cc above had to live on the stack and every
++ * bin stored low and range and loaded them straight back (a load-hit-store: some 40 cycles on Xenon each), besides
++ * the call. Inlined here, as x86's assembly does, cc stays in registers through the coefficient loops. */
++#if ARCH_PPC && defined(CABAC_ON_STACK)
++#define CC_GET get_cabac_inline
++#else
++#define CC_GET get_cabac
++#endif
++#if ARCH_PPC
++/* moonlight-xbox360: the bins of one coefficient's level beyond 1 all use the same context. get_cabac_inline stores
++ * its state byte and the next bin loads it straight back, a load-hit-store each bin; here the state stays in a
++ * register through the run and is stored once. */
++#define CC_GT1_RUN(ctx) do { \
++        int st = *(ctx); \
++        while (coeff_abs < 15 && xenon_get_cabac_reg(CC, &st)) \
++            coeff_abs++; \
++        *(ctx) = st; \
++    } while (0)
++#else
++#define CC_GT1_RUN(ctx) do { \
++        while (coeff_abs < 15 && CC_GET(CC, ctx)) \
++            coeff_abs++; \
++    } while (0)
+ #endif
+ 
+     significant_coeff_ctx_base = sl->cabac_state
+@@ -1669,10 +1870,10 @@ decode_cabac_residual_internal(const H264Context *h, H264SliceContext *sl,
+ #define DECODE_SIGNIFICANCE( coefs, sig_off, last_off ) \
+         for(last= 0; last < coefs; last++) { \
+             uint8_t *sig_ctx = significant_coeff_ctx_base + sig_off; \
+-            if( get_cabac( CC, sig_ctx )) { \
++            if( CC_GET( CC, sig_ctx )) { \
+                 uint8_t *last_ctx = last_coeff_ctx_base + last_off; \
+                 index[coeff_count++] = last; \
+-                if( get_cabac( CC, last_ctx ) ) { \
++                if( CC_GET( CC, last_ctx ) ) { \
+                     last= max_coeff; \
+                     break; \
+                 } \
+@@ -1725,7 +1926,7 @@ decode_cabac_residual_internal(const H264Context *h, H264SliceContext *sl,
+  \
+         int j= scantable[index[--coeff_count]]; \
+  \
+-        if( get_cabac( CC, ctx ) == 0 ) { \
++        if( CC_GET( CC, ctx ) == 0 ) { \
+             node_ctx = coeff_abs_level_transition[0][node_ctx]; \
+             if( is_dc ) { \
+                 ((type*)block)[j] = get_cabac_bypass_sign( CC, -1); \
+@@ -1737,9 +1938,7 @@ decode_cabac_residual_internal(const H264Context *h, H264SliceContext *sl,
+             ctx = coeff_abs_levelgt1_ctx[is_dc && chroma422][node_ctx] + abs_level_m1_ctx_base; \
+             node_ctx = coeff_abs_level_transition[1][node_ctx]; \
+ \
+-            while( coeff_abs < 15 && get_cabac( CC, ctx ) ) { \
+-                coeff_abs++; \
+-            } \
++            CC_GT1_RUN(ctx); \
+ \
+             if( coeff_abs >= 15 ) { \
+                 int j = 0; \
+@@ -1772,6 +1971,8 @@ decode_cabac_residual_internal(const H264Context *h, H264SliceContext *sl,
+             sl->cabac.low       = cc.low       ;
+             sl->cabac.bytestream= cc.bytestream;
+ #endif
++#undef CC_GET
++#undef CC_GT1_RUN
+ 
+ }
+ 
+@@ -1917,7 +2118,57 @@ static av_always_inline void decode_cabac_luma_residual(const H264Context *h, H2
+  * Decode a macroblock.
+  * @return 0 if OK, ER_AC_ERROR / ER_DC_ERROR / ER_MV_ERROR if an error is noticed
+  */
++static int decode_mb_cabac(const H264Context *h, H264SliceContext *sl);
++
++/* moonlight-xbox360, for decbench (ff_xenon_prof, one thread): a macroblock's parsing timed as h264_cavlc.c times
++ * its own, the header (type, prediction, motion vectors) up to where the coefficients begin, then those; and the
++ * bytes of the stream each took, by where the arithmetic decoder was reading. */
+ int ff_h264_decode_mb_cabac(const H264Context *h, H264SliceContext *sl)
++{
++    if (!ff_xenon_prof)
++        return decode_mb_cabac(h, sl);
++    uint64_t *const p = ff_xenon_prof_slice[sl - h->slice_ctx];
++    p[XPROF_MID] = 0;
++    memset(ff_xenon_head_mark, 0, sizeof ff_xenon_head_mark);
++    const uint8_t *const at0 = sl->cabac.bytestream;
++    const uint64_t t0 = ff_xenon_ticks();
++    const int ret = decode_mb_cabac(h, sl);
++    const uint64_t t1 = ff_xenon_ticks(), mid = p[XPROF_MID];
++    if (ret >= 0 && !IS_SKIP(h->cur_pic.mb_type[sl->mb_xy])) {
++        /* The header's stages: each from the mark before it that was left to its own; the last one ends where the
++         * coefficients begin, or the macroblock does. A stage not passed leaves its time to the next. */
++        uint64_t *const stage = ff_xenon_head_prof +
++                                (IS_INTRA(h->cur_pic.mb_type[sl->mb_xy]) ? XHEAD_INTRA : XHEAD_INTER);
++        uint64_t from = t0;
++        for (int i = 0; i < XHEAD_STAGES - 1; i++)
++            if (ff_xenon_head_mark[i]) {
++                stage[i] += ff_xenon_head_mark[i] - from;
++                from      = ff_xenon_head_mark[i];
++            }
++        stage[XHEAD_WRITEBACK] += (mid ? mid : t1) - from;
++    }
++    const uint8_t *const at1 = sl->cabac.bytestream;
++    p[XPROF_MBS]++;
++    if (mid) {
++        const uint8_t *const at_mid = (const uint8_t *)(uintptr_t)p[XPROF_MID_AT];
++        p[XPROF_HEAD] += mid - t0;
++        p[XPROF_RESIDUAL] += t1 - mid;
++        if (at_mid >= at0 && at1 >= at_mid) {
++            p[XPROF_HEAD_BYTES] += at_mid - at0;
++            p[XPROF_RESIDUAL_BYTES] += at1 - at_mid;
++        }
++    } else if (ret >= 0 && IS_SKIP(h->cur_pic.mb_type[sl->mb_xy])) {
++        p[XPROF_SKIP] += t1 - t0;
++        p[XPROF_SKIPPED]++;
++    } else {
++        p[XPROF_HEAD] += t1 - t0;
++        if (at1 >= at0)
++            p[XPROF_HEAD_BYTES] += at1 - at0;
++    }
++    return ret;
++}
++
++static int decode_mb_cabac(const H264Context *h, H264SliceContext *sl)
+ {
+     const SPS *sps = h->ps.sps;
+     int mb_xy;
+@@ -1962,6 +2213,8 @@ int ff_h264_decode_mb_cabac(const H264Context *h, H264SliceContext *sl)
+     }
+ 
+     sl->prev_mb_skipped = 0;
++    if (ff_xenon_prof)   /* moonlight-xbox360: the header's stages, for decbench (h264dec.h, XHEAD_*) */
++        ff_xenon_head_mark[XHEAD_SKIPFLAG] = ff_xenon_ticks();
+ 
+     fill_decode_neighbors(h, sl, -(MB_FIELD(sl)));
+ 
+@@ -2069,7 +2322,11 @@ decode_intra_mb:
+         return 0;
+     }
+ 
++    if (ff_xenon_prof)
++        ff_xenon_head_mark[XHEAD_TYPE] = ff_xenon_ticks();
+     fill_decode_caches(h, sl, mb_type);
++    if (ff_xenon_prof)
++        ff_xenon_head_mark[XHEAD_CACHES] = ff_xenon_ticks();
+ 
+     if( IS_INTRA( mb_type ) ) {
+         int i, pred_mode;
+@@ -2328,6 +2585,8 @@ decode_intra_mb:
+ 
+    if( IS_INTER( mb_type ) ) {
+         h->chroma_pred_mode_table[mb_xy] = 0;
++        if (ff_xenon_prof)
++            ff_xenon_head_mark[XHEAD_PREDICT] = ff_xenon_ticks();
+         write_back_motion(h, sl, mb_type);
+    }
+ 
+@@ -2395,6 +2654,10 @@ decode_intra_mb:
+         const uint8_t *scan, *scan8x8;
+         const uint32_t *qmul;
+ 
++        if (ff_xenon_prof) {   /* moonlight-xbox360: the coefficients begin (ff_h264_decode_mb_cabac above) */
++            ff_xenon_prof_slice[sl - h->slice_ctx][XPROF_MID] = ff_xenon_ticks();
++            ff_xenon_prof_slice[sl - h->slice_ctx][XPROF_MID_AT] = (uintptr_t)sl->cabac.bytestream;
++        }
+         // decode_cabac_mb_dqp
+         if(get_cabac_noinline( &sl->cabac, &sl->cabac_state[60 + (sl->last_qscale_diff != 0)])){
+             int val = 1;
 diff --git a/libavcodec/h264_cavlc.c b/libavcodec/h264_cavlc.c
 index 75e5fb7..12b5613 100644
 --- a/libavcodec/h264_cavlc.c
@@ -257,11 +638,472 @@ index 75e5fb7..12b5613 100644
                                  return -1;
                              mb += 16 << pixel_shift;
                          }
+diff --git a/libavcodec/h264_loopfilter.c b/libavcodec/h264_loopfilter.c
+index c164a28..7595ed8 100644
+--- a/libavcodec/h264_loopfilter.c
++++ b/libavcodec/h264_loopfilter.c
+@@ -113,9 +113,11 @@ static av_always_inline void filter_mb_edgev(uint8_t *pix, int stride,
+         tc[1] = tc0_table[index_a][bS[1]];
+         tc[2] = tc0_table[index_a][bS[2]];
+         tc[3] = tc0_table[index_a][bS[3]];
+-        h->h264dsp.h264_h_loop_filter_luma(pix, stride, alpha, beta, tc);
++        if (!(ff_xenon_tune & 0x20000))   /* moonlight-xbox360 TEST: timing only (decbench) */
++            h->h264dsp.h264_h_loop_filter_luma(pix, stride, alpha, beta, tc);
+     } else {
+-        h->h264dsp.h264_h_loop_filter_luma_intra(pix, stride, alpha, beta);
++        if (!(ff_xenon_tune & 0x10000))   /* moonlight-xbox360 TEST: timing only (decbench) */
++            h->h264dsp.h264_h_loop_filter_luma_intra(pix, stride, alpha, beta);
+     }
+ }
+ 
+@@ -135,9 +137,11 @@ static av_always_inline void filter_mb_edgecv(uint8_t *pix, int stride,
+         tc[1] = tc0_table[index_a][bS[1]]+1;
+         tc[2] = tc0_table[index_a][bS[2]]+1;
+         tc[3] = tc0_table[index_a][bS[3]]+1;
+-        h->h264dsp.h264_h_loop_filter_chroma(pix, stride, alpha, beta, tc);
++        if (!(ff_xenon_tune & 0x40000))   /* moonlight-xbox360 TEST: timing only (decbench) */
++            h->h264dsp.h264_h_loop_filter_chroma(pix, stride, alpha, beta, tc);
+     } else {
+-        h->h264dsp.h264_h_loop_filter_chroma_intra(pix, stride, alpha, beta);
++        if (!(ff_xenon_tune & 0x40000))   /* moonlight-xbox360 TEST: timing only (decbench) */
++            h->h264dsp.h264_h_loop_filter_chroma_intra(pix, stride, alpha, beta);
+     }
+ }
+ 
+@@ -203,9 +207,11 @@ static av_always_inline void filter_mb_edgeh(uint8_t *pix, int stride,
+         tc[1] = tc0_table[index_a][bS[1]];
+         tc[2] = tc0_table[index_a][bS[2]];
+         tc[3] = tc0_table[index_a][bS[3]];
+-        h->h264dsp.h264_v_loop_filter_luma(pix, stride, alpha, beta, tc);
++        if (!(ff_xenon_tune & 0x20000))   /* moonlight-xbox360 TEST: timing only (decbench) */
++            h->h264dsp.h264_v_loop_filter_luma(pix, stride, alpha, beta, tc);
+     } else {
+-        h->h264dsp.h264_v_loop_filter_luma_intra(pix, stride, alpha, beta);
++        if (!(ff_xenon_tune & 0x10000))   /* moonlight-xbox360 TEST: timing only (decbench) */
++            h->h264dsp.h264_v_loop_filter_luma_intra(pix, stride, alpha, beta);
+     }
+ }
+ 
+@@ -225,9 +231,11 @@ static av_always_inline void filter_mb_edgech(uint8_t *pix, int stride,
+         tc[1] = tc0_table[index_a][bS[1]]+1;
+         tc[2] = tc0_table[index_a][bS[2]]+1;
+         tc[3] = tc0_table[index_a][bS[3]]+1;
+-        h->h264dsp.h264_v_loop_filter_chroma(pix, stride, alpha, beta, tc);
++        if (!(ff_xenon_tune & 0x40000))   /* moonlight-xbox360 TEST: timing only (decbench) */
++            h->h264dsp.h264_v_loop_filter_chroma(pix, stride, alpha, beta, tc);
+     } else {
+-        h->h264dsp.h264_v_loop_filter_chroma_intra(pix, stride, alpha, beta);
++        if (!(ff_xenon_tune & 0x40000))   /* moonlight-xbox360 TEST: timing only (decbench) */
++            h->h264dsp.h264_v_loop_filter_chroma_intra(pix, stride, alpha, beta);
+     }
+ }
+ 
+@@ -845,3 +853,387 @@ void ff_h264_filter_mb(const H264Context *h, H264SliceContext *sl,
+     filter_mb_dir(h, sl, mb_x, mb_y, img_y, img_cb, img_cr, linesize, uvlinesize, mb_xy, mb_type, mvy_limit, 0,                        a, b, chroma, 1);
+ #endif
+ }
++
++#if ARCH_PPC && HAVE_ALTIVEC && HAVE_BIGENDIAN
++#include "libavutil/thread.h"
++#include "ppc/h264_xenon_deblock.h"
++
++/* moonlight-xbox360 (ff_xenon_tune's 0x400000): a macroblock deblocked in a few calls of vector code
++ * (ppc/h264_xenon_deblock.h says why), for the pictures a stream to the console is made of: 8-bit 4:2:0 frames, I and
++ * P slices. Anything else, macroblock by macroblock, takes the functions above (ff_h264_xenon_filter_mb returns 0).
++ *
++ * The strengths are decided here for all of a macroblock's edges at once, from the picture's own tables: nothing is
++ * copied into the slice's caches first (fill_filter_caches), and none of it goes through memory on its way to the
++ * filters. A strength, as the functions above decide it for a frame macroblock of a P slice: 4 at a macroblock's
++ * edge with an intra macroblock on either side, 3 inside an intra macroblock; else 2 where either 4x4 block has
++ * coefficients; else 1 where the two blocks' reference pictures differ or their motion vectors by a whole pixel or
++ * more; else 0, left alone. With the 8x8 transform only every other edge is filtered. */
++typedef union {
++    xv_u8 v;
++    uint8_t b[16];
++} XdVec;
++/* The standard's tables, a vector an entry: alpha and beta in every byte; a row of tc0_table as luma's limits by
++ * strength in bytes 0-3 (-1: left alone) and chroma's, one more, in bytes 4-7 (0: left alone). */
++static XdVec xd_alpha[52 * 3], xd_beta[52 * 3], xd_tc[52 * 3];
++/* By four bits, sixteen strengths (an edge's four after another's): 1 where reference pictures differ across the
++ * macroblock's first edge (bits 0 and 1: its two halves) and across its middle one (bits 2 and 3). */
++static XdVec xd_refs_differ[16];
++/* By the four bits of a macroblock's 8x8 blocks, its sixteen 4x4 blocks' counts in raster order: 1 or 0. */
++static XdVec xd_cbp_counts[16];
++
++static av_cold void xd_init_tables(void)
++{
++    static const uint8_t halves[4][2] = { { 0, 1 }, { 2, 3 }, { 8, 9 }, { 10, 11 } };
++    static const uint8_t blocks[4][4] = { { 0, 1, 4, 5 }, { 2, 3, 6, 7 }, { 8, 9, 12, 13 }, { 10, 11, 14, 15 } };
++    for (int i = 0; i < 52 * 3; i++) {
++        memset(xd_alpha[i].b, alpha_table[i], 16);
++        memset(xd_beta[i].b, beta_table[i], 16);
++        memset(xd_tc[i].b, 0, 16);
++        for (int s = 0; s < 4; s++) {
++            xd_tc[i].b[s] = tc0_table[i][s];
++            xd_tc[i].b[4 + s] = tc0_table[i][s] + 1;
++        }
++    }
++    for (int i = 0; i < 16; i++) {
++        memset(xd_refs_differ[i].b, 0, 16);
++        memset(xd_cbp_counts[i].b, 0, 16);
++        for (int bit = 0; bit < 4; bit++)
++            if (i & (1 << bit)) {
++                xd_refs_differ[i].b[halves[bit][0]] = xd_refs_differ[i].b[halves[bit][1]] = 1;
++                for (int k = 0; k < 4; k++)
++                    xd_cbp_counts[i].b[blocks[bit][k]] = 1;
++            }
++    }
++}
++
++static AVOnce xd_once = AV_ONCE_INIT;
++
++/* Whether this slice's macroblocks can go to ff_h264_xenon_filter_mb: asked once a row. */
++int ff_h264_xenon_deblock_ok(const H264Context *h, const H264SliceContext *sl)
++{
++    const AVFrame *const f = h->cur_pic.f;
++    if (!(ff_xenon_tune & 0x400000))
++        return 0;
++    if (FRAME_MBAFF(h) || h->picture_structure != PICT_FRAME || h->pixel_shift || h->ps.sps->chroma_format_idc != 1 ||
++        sl->list_count > 1 || (h->flags & AV_CODEC_FLAG_GRAY))
++        return 0;
++    /* The vector code loads and stores whole 16-byte blocks at the macroblocks' own addresses. */
++    if (((uintptr_t)f->data[0] | (uintptr_t)f->data[1] | (uintptr_t)f->data[2] | (uintptr_t)sl->linesize |
++         (uintptr_t)sl->uvlinesize | (uintptr_t)h->non_zero_count | (uintptr_t)h->cur_pic.motion_val[0]) & 15)
++        return 0;
++    ff_thread_once(&xd_once, xd_init_tables);
++    return 1;
++}
++
++#define XD_KERNEL(dir, e0, inner) \
++static av_noinline void xd_luma_##dir##_##e0##inner(uint8_t *pix, ptrdiff_t stride, xv_u8 alpha0, xv_u8 beta0, \
++                                                    xv_u8 alphaI, xv_u8 betaI, xv_s8 tc) \
++{ \
++    xd_luma_##dir##_work(pix, stride, alpha0, beta0, alphaI, betaI, tc, e0, inner); \
++}
++XD_KERNEL(v, 1, 0) XD_KERNEL(v, 2, 0) XD_KERNEL(v, 0, 1) XD_KERNEL(v, 1, 1)
++XD_KERNEL(v, 2, 1) XD_KERNEL(v, 0, 2) XD_KERNEL(v, 1, 2) XD_KERNEL(v, 2, 2)
++XD_KERNEL(h, 1, 0) XD_KERNEL(h, 2, 0) XD_KERNEL(h, 0, 1) XD_KERNEL(h, 1, 1)
++XD_KERNEL(h, 2, 1) XD_KERNEL(h, 0, 2) XD_KERNEL(h, 1, 2) XD_KERNEL(h, 2, 2)
++#undef XD_KERNEL
++typedef void (*XdLuma)(uint8_t *pix, ptrdiff_t stride, xv_u8 alpha0, xv_u8 beta0, xv_u8 alphaI, xv_u8 betaI, xv_s8 tc);
++/* By direction (vertical edges first), the macroblock's own edge (0 left alone, 1 normal, 2 strong) and the edges
++ * inside (0 none, 1 the middle one, 2 all three). */
++static const XdLuma xd_luma[2][3][3] = {
++    { { NULL, xd_luma_v_01, xd_luma_v_02 },
++      { xd_luma_v_10, xd_luma_v_11, xd_luma_v_12 },
++      { xd_luma_v_20, xd_luma_v_21, xd_luma_v_22 } },
++    { { NULL, xd_luma_h_01, xd_luma_h_02 },
++      { xd_luma_h_10, xd_luma_h_11, xd_luma_h_12 },
++      { xd_luma_h_20, xd_luma_h_21, xd_luma_h_22 } },
++};
++
++#define XD_KERNEL(dir, e0, inner) \
++static av_noinline void xd_chroma_##dir##_##e0##inner(uint8_t *cb, uint8_t *cr, ptrdiff_t stride, xv_u8 alpha0, \
++                                                      xv_u8 beta0, xv_u8 tc0, xv_u8 alphaI, xv_u8 betaI, xv_u8 tcI) \
++{ \
++    xd_chroma_##dir##_work(cb, cr, stride, alpha0, beta0, tc0, alphaI, betaI, tcI, e0, inner); \
++}
++XD_KERNEL(v, 1, 0) XD_KERNEL(v, 2, 0) XD_KERNEL(v, 0, 1) XD_KERNEL(v, 1, 1) XD_KERNEL(v, 2, 1)
++XD_KERNEL(h, 1, 0) XD_KERNEL(h, 2, 0) XD_KERNEL(h, 0, 1) XD_KERNEL(h, 1, 1) XD_KERNEL(h, 2, 1)
++#undef XD_KERNEL
++typedef void (*XdChroma)(uint8_t *cb, uint8_t *cr, ptrdiff_t stride, xv_u8 alpha0, xv_u8 beta0, xv_u8 tc0,
++                         xv_u8 alphaI, xv_u8 betaI, xv_u8 tcI);
++static const XdChroma xd_chroma[2][3][2] = {
++    { { NULL, xd_chroma_v_01 }, { xd_chroma_v_10, xd_chroma_v_11 }, { xd_chroma_v_20, xd_chroma_v_21 } },
++    { { NULL, xd_chroma_h_01 }, { xd_chroma_h_10, xd_chroma_h_11 }, { xd_chroma_h_20, xd_chroma_h_21 } },
++};
++
++/* The edges of one direction: bs holds their sixteen strengths, an edge's four after another's; e0 says what the
++ * macroblock's own edge gets (0: left alone, 1: the normal filter, 2: the strong one), qp_n is the quantiser of the
++ * macroblock across it. */
++static av_always_inline void xd_filter_dir(const H264Context *h, const H264SliceContext *sl, int dir, xv_u8 bs, int e0,
++                                           int transform8, int qp, int qp_n, uint8_t *img_y, uint8_t *img_cb,
++                                           uint8_t *img_cr, ptrdiff_t linesize, ptrdiff_t uvlinesize)
++{
++    static const xv_u8 first_edge = { 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
++    static const xv_u8 third_edge = { 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0 };
++    /* A strength's place in two rows of xd_tc: the first edge's in the first row, the others' in the second;
++     * chroma's limits are four bytes on. */
++    static const xv_u8 luma_at = { 0, 0, 0, 0, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16 };
++    static const xv_u8 chroma_at = { 4, 4, 4, 4, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20 };
++    /* An edge's four limits over a plane's eight pixels, Cb's then Cr's: the first edge's, the middle edge's. */
++    static const xv_u8 spread_first = { 0, 0, 1, 1, 2, 2, 3, 3, 16, 16, 17, 17, 18, 18, 19, 19 };
++    static const xv_u8 spread_middle = { 8, 8, 9, 9, 10, 10, 11, 11, 24, 24, 25, 25, 26, 26, 27, 27 };
++    const xv_u8 zero = vec_splat_u8(0);
++    const int a = 52 + sl->slice_alpha_c0_offset, b = 52 + sl->slice_beta_offset;
++    const int inner = vec_any_ne(vec_andc(bs, first_edge), zero) ? 2 - !!transform8 : 0;
++    if (ff_xenon_tune & 0x800000)   /* TEST, timing only (decbench): the strengths decided, no edge filtered */
++        return;
++    if (e0 | inner) {
++        const int qp0 = e0 ? (qp + qp_n + 1) >> 1 : qp;
++        const xv_s8 tc = (xv_s8)vec_perm(xd_tc[qp0 + a].v, xd_tc[qp + a].v, vec_add(bs, luma_at));
++        xd_luma[dir][e0][inner](img_y, linesize, xd_alpha[qp0 + a].v, xd_beta[qp0 + b].v, xd_alpha[qp + a].v,
++                                xd_beta[qp + b].v, tc);
++    }
++    {
++        const int middle = vec_any_ne(vec_and(bs, third_edge), zero);
++        if (e0 | middle) {
++            const uint8_t *const cb_qp = h->ps.pps->chroma_qp_table[0], *const cr_qp = h->ps.pps->chroma_qp_table[1];
++            const int qb = cb_qp[qp], qr = cr_qp[qp];
++            const int qb0 = e0 ? (qb + cb_qp[qp_n] + 1) >> 1 : qb, qr0 = e0 ? (qr + cr_qp[qp_n] + 1) >> 1 : qr;
++            const xv_u8 at = vec_add(bs, chroma_at);
++            const xv_u8 tb = vec_perm(xd_tc[qb0 + a].v, xd_tc[qb + a].v, at);
++            const xv_u8 tr = vec_perm(xd_tc[qr0 + a].v, xd_tc[qr + a].v, at);
++            xd_chroma[dir][e0][middle](img_cb, img_cr, uvlinesize,
++                                       vec_sld(xd_alpha[qb0 + a].v, xd_alpha[qr0 + a].v, 8),
++                                       vec_sld(xd_beta[qb0 + b].v, xd_beta[qr0 + b].v, 8),
++                                       vec_perm(tb, tr, spread_first),
++                                       vec_sld(xd_alpha[qb + a].v, xd_alpha[qr + a].v, 8),
++                                       vec_sld(xd_beta[qb + b].v, xd_beta[qr + b].v, 8),
++                                       vec_perm(tb, tr, spread_middle));
++        }
++    }
++}
++
++/* Deblocks the macroblock at (mb_x, mb_y), as ff_h264_filter_mb does after fill_filter_caches. Returns 1 when done
++ * (or nothing was to be done), 0 for a macroblock that must go the usual way. */
++int ff_h264_xenon_filter_mb(const H264Context *h, const H264SliceContext *sl, int mb_x, int mb_y, uint8_t *img_y,
++                            uint8_t *img_cb, uint8_t *img_cr, unsigned int linesize, unsigned int uvlinesize)
++{
++    static const xv_u8 first_edge = { 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
++    static const xv_u8 even_edges = { 255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0 };
++    const xv_u8 zero = vec_splat_u8(0);
++    const int mb_xy = mb_x + mb_y * h->mb_stride;
++    const int top_xy = mb_xy - h->mb_stride, left_xy = mb_xy - 1;
++    const int mb_type = h->cur_pic.mb_type[mb_xy];
++    const int8_t *const qps = h->cur_pic.qscale_table;
++    const int qp = qps[mb_xy];
++    int top_type, left_type;
++    xv_u8 bsv, bsh;
++
++    {
++        /* fill_filter_caches' test: at so low a quantiser no edge would change. */
++        const int qp_thresh = sl->qp_thresh;
++        if (qp <= qp_thresh &&
++            (left_xy < 0 || ((qp + qps[left_xy] + 1) >> 1) <= qp_thresh) &&
++            (top_xy < 0 || ((qp + qps[top_xy] + 1) >> 1) <= qp_thresh))
++            return 1;
++    }
++    /* The neighbours, 0 for one whose edge isn't filtered: outside the picture, or in another slice when the
++     * stream (or AV_CODEC_FLAG2_FAST) says to leave slices' edges alone. */
++    top_type  = h->cur_pic.mb_type[top_xy];
++    left_type = h->cur_pic.mb_type[left_xy];
++    if (sl->deblocking_filter == 2) {
++        if (h->slice_table[top_xy] != sl->slice_num)
++            top_type = 0;
++        if (h->slice_table[left_xy] != sl->slice_num)
++            left_type = 0;
++    } else {
++        if (h->slice_table[top_xy] == 0xFFFF)
++            top_type = 0;
++        if (h->slice_table[left_xy] == 0xFFFF)
++            left_type = 0;
++    }
++    /* A neighbour from a B slice, or a field macroblock: the usual way. */
++    if ((mb_type | top_type | left_type) & (MB_TYPE_INTERLACED | MB_TYPE_DIRECT2 | MB_TYPE_L1))
++        return 0;
++
++    /* The commonest macroblock of a calm picture (ff_xenon_tune & 0x10000000): one 16x16 block without
++     * coefficients, beside and below macroblocks of the same kind that moved with it (the same picture, vectors
++     * less than a pixel apart). Every strength below would come out 0, so nothing is to be filtered: found out
++     * here in some forty instructions instead of the four hundred the general way takes. A neighbour whose edge
++     * isn't filtered (another slice's, or none) doesn't matter. All sixteen of a neighbour's counts are looked
++     * at, though four touch the edge: when the others aren't zero this is only not taken. */
++    if ((ff_xenon_tune & 0x10000000) && (mb_type & MB_TYPE_16x16) && (!left_type || (left_type & MB_TYPE_16x16)) &&
++        (!top_type || (top_type & MB_TYPE_16x16)) && vec_all_eq(vec_ld(0, h->non_zero_count[mb_xy]), zero)) {
++        const int16_t *const mv = h->cur_pic.motion_val[0][h->mb2b_xy[mb_xy]];
++        const int8_t *const refs = h->cur_pic.ref_index[0];
++        const int f = h->ref2frm[sl->slice_num & (MAX_SLICES - 1)][0][2 + refs[4 * mb_xy]];
++        int calm = 1;
++        if (left_type)
++            calm = vec_all_eq(vec_ld(0, h->non_zero_count[left_xy]), zero) &&
++                   f == h->ref2frm[h->slice_table[left_xy] & (MAX_SLICES - 1)][0][2 + refs[4 * left_xy + 1]] &&
++                   (unsigned)(mv[0] - mv[-2] + 3) < 7 && (unsigned)(mv[1] - mv[-1] + 3) < 7;
++        if (calm && top_type) {
++            const int16_t *const above = mv - 2 * h->b_stride;
++            calm = vec_all_eq(vec_ld(0, h->non_zero_count[top_xy]), zero) &&
++                   f == h->ref2frm[h->slice_table[top_xy] & (MAX_SLICES - 1)][0][2 + refs[4 * top_xy + 2]] &&
++                   (unsigned)(mv[0] - above[0] + 3) < 7 && (unsigned)(mv[1] - above[1] + 3) < 7;
++        }
++        if (calm)
++            return 1;
++    }
++
++    if (IS_INTRA(mb_type)) {
++        static const xv_u8 intra = { 4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3 };
++        bsv = bsh = intra;
++    } else {
++        /* A 4x4 block's left neighbour and the one above it, among the macroblock's sixteen counts (0-15, in raster
++         * order) and a neighbouring macroblock's (16-31); and raster order to an edge's four after another's. */
++        static const xv_u8 left_of = { 19, 0, 1, 2, 23, 4, 5, 6, 27, 8, 9, 10, 31, 12, 13, 14 };
++        static const xv_u8 above = { 28, 29, 30, 31, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
++        static const xv_u8 by_columns = { 0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15 };
++        const xv_u8 one = vec_splat_u8(1), two = vec_splat_u8(2), four = vec_splat_u8(4);
++        const xv_s16 three = vec_splat_s16(3);
++        const int left_inter = left_type && !IS_INTRA(left_type), top_inter = top_type && !IS_INTRA(top_type);
++        /* A neighbour that isn't there: this macroblock's own tables are read in its place, and its edge is left
++         * alone below. */
++        const int left_n = left_type ? left_xy : mb_xy, top_n = top_type ? top_xy : mb_xy;
++        /* Coefficient counts. With CAVLC a block of the 8x8 transform has its count in the macroblock's coded-block
++         * bits (as fill_filter_caches takes it). */
++        const int cavlc8 = !h->ps.pps->cabac && h->ps.pps->transform_8x8_mode;
++        const xv_u8 n  = cavlc8 && IS_8x8DCT(mb_type)   ? xd_cbp_counts[(h->cbp_table[mb_xy] >> 12) & 15].v
++                                                        : vec_ld(0, h->non_zero_count[mb_xy]);
++        const xv_u8 nl = cavlc8 && IS_8x8DCT(left_type) ? xd_cbp_counts[(h->cbp_table[left_n] >> 12) & 15].v
++                                                        : vec_ld(0, h->non_zero_count[left_n]);
++        const xv_u8 nt = cavlc8 && IS_8x8DCT(top_type)  ? xd_cbp_counts[(h->cbp_table[top_n] >> 12) & 15].v
++                                                        : vec_ld(0, h->non_zero_count[top_n]);
++        const xv_u8 counts_v = vec_or(n, vec_perm(n, nl, left_of)), counts_h = vec_or(n, vec_perm(n, nt, above));
++        /* Motion vectors: a row of the macroblock's four is a vector, x and y 16 bits each. */
++        const int16_t *const mv = h->cur_pic.motion_val[0][h->mb2b_xy[mb_xy]];
++        const int row = 4 * h->b_stride;   /* bytes */
++        const xv_s16 m0 = vec_ld(0, mv), m1 = vec_ld(row, mv), m2 = vec_ld(2 * row, mv), m3 = vec_ld(3 * row, mv);
++        const xv_s16 mt = top_inter ? vec_ld(-row, mv) : m0;
++        const xv_s16 l0 = left_inter ? vec_ld(-16, mv) : m0, l1 = left_inter ? vec_ld(row - 16, mv) : m1;
++        const xv_s16 l2 = left_inter ? vec_ld(2 * row - 16, mv) : m2, l3 = left_inter ? vec_ld(3 * row - 16, mv) : m3;
++        /* Apart by 4 quarter pixels or more, x or y. */
++#define XD_APART(p, q) ((xv_s16)vec_cmpgt(vec_max(vec_subs(p, q), vec_subs(q, p)), three))
++        const xv_s16 v0 = XD_APART(m0, vec_sld(l0, m0, 12)), v1 = XD_APART(m1, vec_sld(l1, m1, 12));
++        const xv_s16 v2 = XD_APART(m2, vec_sld(l2, m2, 12)), v3 = XD_APART(m3, vec_sld(l3, m3, 12));
++        const xv_s16 h0 = XD_APART(m0, mt), h1 = XD_APART(m1, m0), h2 = XD_APART(m2, m1), h3 = XD_APART(m3, m2);
++#undef XD_APART
++        /* To a byte a block, not zero where apart: first a byte for x and one for y, then the pair as a 16-bit
++         * number, packed with saturation. */
++        const xv_s8 apart_v = vec_packs((xv_s16)vec_packs(v0, v1), (xv_s16)vec_packs(v2, v3));
++        const xv_s8 apart_h = vec_packs((xv_s16)vec_packs(h0, h1), (xv_s16)vec_packs(h2, h3));
++        /* Reference pictures, one to an 8x8 block: across the macroblock's own edges and its middle ones. */
++        const int8_t *const ref = &h->cur_pic.ref_index[0][4 * mb_xy];
++        const int *const frm = &h->ref2frm[sl->slice_num & (MAX_SLICES - 1)][0][2];
++        const int f0 = frm[ref[0]], f1 = frm[ref[1]], f2 = frm[ref[2]], f3 = frm[ref[3]];
++        int refs_v = (f0 != f1) << 2 | (f2 != f3) << 3, refs_h = (f0 != f2) << 2 | (f1 != f3) << 3;
++        if (left_inter) {
++            const int8_t *const lref = &h->cur_pic.ref_index[0][4 * left_xy];
++            const int *const lfrm = &h->ref2frm[h->slice_table[left_xy] & (MAX_SLICES - 1)][0][2];
++            refs_v |= (f0 != lfrm[lref[1]]) | (f2 != lfrm[lref[3]]) << 1;
++        }
++        if (top_inter) {
++            const int8_t *const tref = &h->cur_pic.ref_index[0][4 * top_xy];
++            const int *const tfrm = &h->ref2frm[h->slice_table[top_xy] & (MAX_SLICES - 1)][0][2];
++            refs_h |= (f0 != tfrm[tref[2]]) | (f1 != tfrm[tref[3]]) << 1;
++        }
++        {
++            const xv_u8 sv = vec_sel(vec_andc(one, (xv_u8)vec_cmpeq((xv_u8)apart_v, zero)), two,
++                                     (xv_u8)vec_cmpgt(counts_v, zero));
++            const xv_u8 sh = vec_sel(vec_andc(one, (xv_u8)vec_cmpeq((xv_u8)apart_h, zero)), two,
++                                     (xv_u8)vec_cmpgt(counts_h, zero));
++            bsv = vec_max(vec_perm(sv, sv, by_columns), xd_refs_differ[refs_v].v);
++            bsh = vec_max(sh, xd_refs_differ[refs_h].v);
++        }
++        if (IS_INTRA(left_type))
++            bsv = vec_sel(bsv, four, first_edge);
++        if (IS_INTRA(top_type))
++            bsh = vec_sel(bsh, four, first_edge);
++    }
++    if (IS_8x8DCT(mb_type)) {
++        bsv = vec_and(bsv, even_edges);
++        bsh = vec_and(bsh, even_edges);
++    }
++    if (!left_type)
++        bsv = vec_andc(bsv, first_edge);
++    if (!top_type)
++        bsh = vec_andc(bsh, first_edge);
++    {
++        const int intra = IS_INTRA(mb_type);
++        const int v0 = !left_type ? 0 : intra || IS_INTRA(left_type) ? 2 : vec_any_ne(vec_and(bsv, first_edge), zero);
++        const int h0 = !top_type ? 0 : intra || IS_INTRA(top_type) ? 2 : vec_any_ne(vec_and(bsh, first_edge), zero);
++        xd_filter_dir(h, sl, 0, bsv, v0, IS_8x8DCT(mb_type), qp, left_type ? qps[left_xy] : qp, img_y, img_cb, img_cr,
++                      linesize, uvlinesize);
++        xd_filter_dir(h, sl, 1, bsh, h0, IS_8x8DCT(mb_type), qp, top_type ? qps[top_xy] : qp, img_y, img_cb, img_cr,
++                      linesize, uvlinesize);
++    }
++    return 1;
++}
++
++/* decbench ("airplay kernels"): one of the kernels above alone, on pixels the caller keeps in the cache, with every
++ * edge at strength 2 and a middling quantiser. 0-7: luma, vertical edges (e0/inner 10 20 01 11 21 02 12 22); 8-15:
++ * the same for horizontal edges; 16-20: chroma, vertical (10 20 01 11 21); 21-25: horizontal; 26: sixteen rows
++ * loaded, turned to columns and back, and stored; 27: a call that does nothing; 28: one normal luma filter on six
++ * rows loaded and four stored. Returns 0 past the last. */
++static av_noinline void xd_bench_transposes(uint8_t *pix, ptrdiff_t stride)
++{
++    xv_u8 x[16];
++    int i;
++    XD_UNROLL
++    for (i = 0; i < 16; i++)
++        x[i] = vec_ld(i * stride, pix);
++    xd_transpose16(x);
++    __asm__ volatile("" : "+v"(x[0]), "+v"(x[5]), "+v"(x[10]), "+v"(x[15]));
++    xd_transpose16(x);
++    XD_UNROLL
++    for (i = 0; i < 16; i++)
++        vec_st(x[i], i * stride, pix);
++}
++
++static av_noinline void xd_bench_nothing(uint8_t *pix, ptrdiff_t stride, xv_u8 alpha0, xv_u8 beta0, xv_u8 alphaI,
++                                         xv_u8 betaI, xv_s8 tc)
++{
++    __asm__ volatile("" : : "r"(pix), "r"(stride), "v"(alpha0), "v"(beta0), "v"(alphaI), "v"(betaI), "v"(tc));
++}
++
++static av_noinline void xd_bench_one_filter(uint8_t *pix, ptrdiff_t stride, xv_u8 alpha, xv_u8 beta, xv_s8 tc)
++{
++    const xv_u8 p2 = vec_ld(-3 * stride, pix), q2 = vec_ld(2 * stride, pix);
++    xv_u8 p1 = vec_ld(-2 * stride, pix), p0 = vec_ld(-stride, pix), q0 = vec_ld(0, pix), q1 = vec_ld(stride, pix);
++    xd_luma_normal(p2, &p1, &p0, &q0, &q1, q2, alpha, beta, tc);
++    vec_st(p1, -2 * stride, pix);
++    vec_st(p0, -stride, pix);
++    vec_st(q0, 0, pix);
++    vec_st(q1, stride, pix);
++}
++
++int ff_h264_xenon_deblock_bench(int kernel, uint8_t *y, uint8_t *cb, uint8_t *cr, ptrdiff_t stride);
++int ff_h264_xenon_deblock_bench(int kernel, uint8_t *y, uint8_t *cb, uint8_t *cr, ptrdiff_t stride)
++{
++    static const uint8_t luma_kinds[8][2] = { { 1, 0 }, { 2, 0 }, { 0, 1 }, { 1, 1 }, { 2, 1 }, { 0, 2 }, { 1, 2 }, { 2, 2 } };
++    static const uint8_t chroma_kinds[5][2] = { { 1, 0 }, { 2, 0 }, { 0, 1 }, { 1, 1 }, { 2, 1 } };
++    enum { QP = 82 };   /* 52 + 30 */
++    xv_u8 alpha, beta, tc;
++    ff_thread_once(&xd_once, xd_init_tables);
++    alpha = xd_alpha[QP].v;
++    beta = xd_beta[QP].v;
++    tc = vec_splat(xd_tc[QP].v, 2);
++    if (kernel < 16) {
++        const uint8_t *const k = luma_kinds[kernel & 7];
++        xd_luma[kernel >> 3][k[0]][k[1]](y, stride, alpha, beta, alpha, beta, (xv_s8)tc);
++    } else if (kernel < 26) {
++        const uint8_t *const k = chroma_kinds[(kernel - 16) % 5];
++        tc = vec_splat(xd_tc[QP].v, 6);
++        xd_chroma[(kernel - 16) / 5][k[0]][k[1]](cb, cr, stride, alpha, beta, tc, alpha, beta, tc);
++    } else if (kernel == 26) {
++        xd_bench_transposes(y, stride);
++    } else if (kernel == 27) {
++        xd_bench_nothing(y, stride, alpha, beta, alpha, beta, (xv_s8)tc);
++    } else if (kernel == 28) {
++        xd_bench_one_filter(y, stride, alpha, beta, (xv_s8)tc);
++    } else {
++        return 0;
++    }
++    return 1;
++}
++#endif /* ARCH_PPC && HAVE_ALTIVEC && HAVE_BIGENDIAN */
 diff --git a/libavcodec/h264_mb.c b/libavcodec/h264_mb.c
-index 2db0670..93244b0 100644
+index 2db0670..a46b311 100644
 --- a/libavcodec/h264_mb.c
 +++ b/libavcodec/h264_mb.c
-@@ -217,6 +217,8 @@ static av_always_inline void mc_dir_part(const H264Context *h, H264SliceContext
+@@ -194,10 +194,8 @@ static void await_references(const H264Context *h, H264SliceContext *sl)
+                     ff_thread_await_progress(&ref_pic->parent->tf,
+                                              FFMIN(row, pic_height - 1),
+                                              ref_field);
+-                } else {
+-                    ff_thread_await_progress(&ref_pic->parent->tf,
+-                                             FFMIN(row, pic_height - 1),
+-                                             0);
++                } else {   /* moonlight-xbox360: a frame from a frame; filters it while waiting (h264_slice.c) */
++                    ff_h264_xenon_await(ref_pic->parent, FFMIN(row, pic_height - 1));
+                 }
+             }
+         }
+@@ -217,6 +215,8 @@ static av_always_inline void mc_dir_part(const H264Context *h, H264SliceContext
      const int mx      = sl->mv_cache[list][scan8[n]][0] + src_x_offset * 8;
      int my            = sl->mv_cache[list][scan8[n]][1] + src_y_offset * 8;
      const int luma_xy = (mx & 3) + ((my & 3) << 2);
@@ -270,27 +1112,73 @@ index 2db0670..93244b0 100644
      ptrdiff_t offset  = (mx >> 2) * (1 << pixel_shift) + (my >> 2) * sl->mb_linesize;
      uint8_t *src_y    = pic->data[0] + offset;
      uint8_t *src_cb, *src_cr;
-@@ -247,9 +249,14 @@ static av_always_inline void mc_dir_part(const H264Context *h, H264SliceContext
+@@ -247,9 +247,38 @@ static av_always_inline void mc_dir_part(const H264Context *h, H264SliceContext
          emu   = 1;
      }
  
+-    qpix_op[luma_xy](dest_y, src_y, sl->mb_linesize); // FIXME try variable height perhaps?
+-    if (!square)
+-        qpix_op[luma_xy](dest_y + delta, src_y + delta, sl->mb_linesize);
++    /* moonlight-xbox360 TEST (decbench), ff_xenon_tune's 0x1000000: every block is read from one small window of
++     * the reference picture, which stays in the cache (the fraction kept, so the same functions run; the picture
++     * is wrong). The time saved is what waiting for the reference's memory costs. */
++    const int ref_hot = ff_xenon_tune & 0x1000000;
++    if (ref_hot) {
++        src_y = pic->data[0] + 64 + (full_mx & 15) + 64 * sl->mb_linesize;
++        emu = 0;
++    }
 +    const int prof = ff_xenon_prof;
 +    uint64_t *const prof_row = ff_xenon_prof_slice[prof ? sl - h->slice_ctx : 0];
 +    uint64_t prof_t = prof ? ff_xenon_ticks() : 0;
-     qpix_op[luma_xy](dest_y, src_y, sl->mb_linesize); // FIXME try variable height perhaps?
-     if (!square)
-         qpix_op[luma_xy](dest_y + delta, src_y + delta, sl->mb_linesize);
++    if (prof)
++        ff_xenon_head_prof[XHEAD_MC_CALLS]++;
++    /* moonlight-xbox360 TEST (decbench): ff_xenon_tune's 0x2000 skips 8x8 luma, 0x4000 4x4 luma and 0x8000 chroma
++     * narrower than 8, to time what they cost (the picture is wrong). An operation's size: a square block's, or
++     * half the long side of a rectangle (two operations side by side or stacked). */
++    const int op_size = square ? height : delta < 64 ? height : height / 2;
++    if (prof)   /* which luma function, how often (decbench's "airplay mc") */
++        ff_xenon_mc_hist[op_size == 16 ? 0 : op_size == 8 ? 1 : 2][luma_xy] += 1 + !square;
++    if (prof)   /* the block's shape: 16x16, 16x8, 8x16, 8x8, 8x4, 4x8, 4x4; then whether it is at a whole pixel */
++        ff_xenon_mc_shape[(square ? height == 16 ? 0 : height == 8 ? 3 : 6 :
++                           delta < 64 ? height == 8 ? 1 : 4 : height == 16 ? 2 : 5)][!luma_xy]++;
++    const int skip_luma = (op_size == 8 && (ff_xenon_tune & 0x2000)) || (op_size == 4 && (ff_xenon_tune & 0x4000));
++    if (!skip_luma) {
++        qpix_op[luma_xy](dest_y, src_y, sl->mb_linesize); // FIXME try variable height perhaps?
++        if (!square)
++            qpix_op[luma_xy](dest_y + delta, src_y + delta, sl->mb_linesize);
++    }
 +    if (prof)
 +        prof_row[XPROF_MC_LUMA] += ff_xenon_ticks() - prof_t;
++    if (op_size < 16 && (ff_xenon_tune & 0x8000))
++        return;
  
      if (CONFIG_GRAY && h->flags & AV_CODEC_FLAG_GRAY)
          return;
-@@ -304,9 +311,13 @@ static av_always_inline void mc_dir_part(const H264Context *h, H264SliceContext
+@@ -297,6 +326,10 @@ static av_always_inline void mc_dir_part(const H264Context *h, H264SliceContext
+     src_cr = pic->data[2] + ((mx >> 3) * (1 << pixel_shift)) +
+              (my >> ysh) * sl->mb_uvlinesize;
+ 
++    if (ref_hot) {
++        src_cb = pic->data[1] + 32 + ((mx >> 3) & 7) + 32 * sl->mb_uvlinesize;
++        src_cr = pic->data[2] + 32 + ((mx >> 3) & 7) + 32 * sl->mb_uvlinesize;
++    }
+     if (emu) {
+         h->vdsp.emulated_edge_mc(sl->edge_emu_buffer, src_cb,
+                                  sl->mb_uvlinesize, sl->mb_uvlinesize,
+@@ -304,9 +337,21 @@ static av_always_inline void mc_dir_part(const H264Context *h, H264SliceContext
                                   pic_width >> 1, pic_height >> (chroma_idc == 1 /* yuv420 */));
          src_cb = sl->edge_emu_buffer;
      }
-+    if (prof)
++    if (prof) {
++        /* Which chroma function (8, 4 or 2 wide; whole-pixel, a fraction across, down, or both) and how many rows,
++         * the two planes together. */
++        const H264ChromaContext *const cc = &h->h264chroma;
++        const int wide = chroma_op == cc->put_h264_chroma_pixels_tab[0] || chroma_op == cc->avg_h264_chroma_pixels_tab[0] ? 0 :
++                         chroma_op == cc->put_h264_chroma_pixels_tab[1] || chroma_op == cc->avg_h264_chroma_pixels_tab[1] ? 1 : 2;
++        ff_xenon_mc_chroma_rows[wide][!!(mx & 7) | !!(my & 7) << 1] += 2 * (height >> 1);
++        ff_xenon_mc_chroma_calls[wide][!!(mx & 7) | !!(my & 7) << 1] += 2;
 +        prof_t = ff_xenon_ticks();
++    }
      chroma_op(dest_cb, src_cb, sl->mb_uvlinesize,
                height >> (chroma_idc == 1 /* yuv420 */),
                mx & 7, ((unsigned)my << (chroma_idc == 2 /* yuv422 */)) & 7);
@@ -299,7 +1187,7 @@ index 2db0670..93244b0 100644
  
      if (emu) {
          h->vdsp.emulated_edge_mc(sl->edge_emu_buffer, src_cr,
-@@ -315,8 +326,12 @@ static av_always_inline void mc_dir_part(const H264Context *h, H264SliceContext
+@@ -315,8 +360,12 @@ static av_always_inline void mc_dir_part(const H264Context *h, H264SliceContext
                                   pic_width >> 1, pic_height >> (chroma_idc == 1 /* yuv420 */));
          src_cr = sl->edge_emu_buffer;
      }
@@ -312,7 +1200,7 @@ index 2db0670..93244b0 100644
  }
  
  static av_always_inline void mc_part_std(const H264Context *h, H264SliceContext *sl,
-@@ -488,22 +503,25 @@ static av_always_inline void prefetch_motion(const H264Context *h, H264SliceCont
+@@ -488,22 +537,25 @@ static av_always_inline void prefetch_motion(const H264Context *h, H264SliceCont
      /* fetch pixels for estimated mv 4 macroblocks ahead
       * optimized for 64byte cache lines */
      const int refn = sl->ref_cache[list][scan8[0]];
@@ -341,7 +1229,38 @@ index 2db0670..93244b0 100644
  }
  
  static av_always_inline void xchg_mb_border(const H264Context *h, H264SliceContext *sl,
-@@ -785,8 +803,81 @@ static av_always_inline void hl_decode_mb_idct_luma(const H264Context *h, H264Sl
+@@ -646,6 +698,10 @@ static av_always_inline void hl_decode_mb_predict_luma(const H264Context *h,
+                                                         (sl->topright_samples_available << i) & 0x4000, linesize);
+                 } else {
+                     const int nnz = sl->non_zero_count_cache[scan8[i + p * 16]];
++                    if (ff_xenon_prof) {   /* moonlight-xbox360: intra blocks by kind (decode_check, decbench) */
++                        ff_xenon_intra_hist[2][dir & 15]++;
++                        ff_xenon_intra_hist[2][nnz ? nnz == 1 && dctcoef_get(sl->mb, pixel_shift, i * 16 + p * 256) ? 13 : 12 : 14]++;
++                    }
+                     h->hpc.pred8x8l[dir](ptr, (sl->topleft_samples_available << i) & 0x8000,
+                                          (sl->topright_samples_available << i) & 0x4000, linesize);
+                     if (nnz) {
+@@ -692,6 +748,10 @@ static av_always_inline void hl_decode_mb_predict_luma(const H264Context *h,
+ 
+                     h->hpc.pred4x4[dir](ptr, topright, linesize);
+                     nnz = sl->non_zero_count_cache[scan8[i + p * 16]];
++                    if (ff_xenon_prof) {   /* moonlight-xbox360 */
++                        ff_xenon_intra_hist[1][dir & 15]++;
++                        ff_xenon_intra_hist[1][nnz ? nnz == 1 && dctcoef_get(sl->mb, pixel_shift, i * 16 + p * 256) ? 13 : 12 : 14]++;
++                    }
+                     if (nnz) {
+                         if (nnz == 1 && dctcoef_get(sl->mb, pixel_shift, i * 16 + p * 256))
+                             idct_dc_add(ptr, sl->mb + (i * 16 + p * 256 << pixel_shift), linesize);
+@@ -702,6 +762,8 @@ static av_always_inline void hl_decode_mb_predict_luma(const H264Context *h,
+             }
+         }
+     } else {
++        if (ff_xenon_prof)   /* moonlight-xbox360 */
++            ff_xenon_intra_hist[0][sl->intra16x16_pred_mode & 15]++;
+         h->hpc.pred16x16[sl->intra16x16_pred_mode](dest_y, linesize);
+         if (sl->non_zero_count_cache[scan8[LUMA_DC_BLOCK_INDEX + p]]) {
+             if (!transform_bypass)
+@@ -785,8 +847,98 @@ static av_always_inline void hl_decode_mb_idct_luma(const H264Context *h, H264Sl
      }
  }
  
@@ -356,6 +1275,7 @@ index 2db0670..93244b0 100644
 +static av_always_inline int xenon_whole_pixel_mb(const H264Context *h, H264SliceContext *sl, int mb_type,
 +                                                 uint8_t *dest_y, uint8_t *dest_cb, uint8_t *dest_cr)
 +{
++    const uint64_t whole_t0 = ff_xenon_prof ? ff_xenon_ticks() : 0;
 +    const int mx = sl->mv_cache[0][scan8[0]][0], my = sl->mv_cache[0][scan8[0]][1];
 +    const int x = (mx >> 2) + 16 * sl->mb_x, y = (my >> 2) + 16 * sl->mb_y;
 +    const int refn = sl->ref_cache[0][scan8[0]];
@@ -366,7 +1286,17 @@ index 2db0670..93244b0 100644
 +        x < 0 || y < 0 || x + 16 > 16 * h->mb_width || y + 16 > 16 * h->mb_height)
 +        return 0;
 +    const H264Ref *const ref = &sl->ref_list[0][refn];
-+    const uint8_t *src = ref->data[0] + x + y * stride;
++    /* Frame threads (AirPlay mirroring): the reference may still be decoding on another thread, so wait for the
++     * rows read here as hl_motion's await_references does (its last row: 16 under y, plus chroma's half-pixel
++     * row). Field pictures, MBAFF and error resilience's own-picture reference take the general path. */
++    if (h->avctx->active_thread_type & FF_THREAD_FRAME) {
++        if (FIELD_OR_MBAFF_PICTURE(h) || ref->parent->field_picture ||
++            ref->parent->tf.progress == h->cur_pic.tf.progress)
++            return 0;
++        ff_h264_xenon_await(ref->parent, FFMIN(y + 17, 16 * h->mb_height - 1));
++    }
++    const int ref_hot = ff_xenon_tune & 0x1000000;   /* TEST, as in mc_dir_part */
++    const uint8_t *src = ref_hot ? ref->data[0] + 64 + (x & 15) + 64 * stride : ref->data[0] + x + y * stride;
 +    const xv_u8 shift = vec_lvsl(0, src);
 +    if (prefetch) {
 +        if (((uintptr_t)src & 127) < 16)
@@ -381,6 +1311,10 @@ index 2db0670..93244b0 100644
 +
 +    const int cx = (mx >> 3) + 8 * sl->mb_x, cy = (my >> 3) + 8 * sl->mb_y;
 +    const uint8_t *src_cb = ref->data[1] + cx + cy * cstride, *src_cr = ref->data[2] + cx + cy * cstride;
++    if (ref_hot) {
++        src_cb = ref->data[1] + 32 + (cx & 7) + 32 * cstride;
++        src_cr = ref->data[2] + 32 + (cx & 7) + 32 * cstride;
++    }
 +    if (prefetch) {
 +        if (((uintptr_t)src_cb & 127) < 8)
 +            for (i = 0; i < 8; i++) {
@@ -401,8 +1335,10 @@ index 2db0670..93244b0 100644
 +        xv_h264_chroma_mc8(dest_cb, src_cb, cstride, 8, 0, 0, 0);
 +        xv_h264_chroma_mc8(dest_cr, src_cr, cstride, 8, 0, 0, 0);
 +    }
-+    if (ff_xenon_prof)
++    if (ff_xenon_prof) {
 +        ff_xenon_prof_slice[sl - h->slice_ctx][XPROF_FAST_MBS]++;
++        ff_xenon_head_prof[XHEAD_WHOLE] += ff_xenon_ticks() - whole_t0;
++    }
 +    return 1;
 +}
 +#define XENON_WHOLE_PIXEL_MB 1
@@ -423,7 +1359,7 @@ index 2db0670..93244b0 100644
  #include "h264_mb_template.c"
  
  #undef  BITS
-@@ -797,7 +888,101 @@ static av_always_inline void hl_decode_mb_idct_luma(const H264Context *h, H264Sl
+@@ -797,7 +949,107 @@ static av_always_inline void hl_decode_mb_idct_luma(const H264Context *h, H264Sl
  #define SIMPLE 0
  #include "h264_mb_template.c"
  
@@ -496,10 +1432,16 @@ index 2db0670..93244b0 100644
 + * without and with: 7.6 and 5.5 at 5.6 Mbit/s (30 fps clips: the bits a frame of twice that at 60), 10.1 and 7.2
 + * at 13.4, 15.1 and 10.0 at 25.9. A block's transform alone, in the cache: 2,500 to 5,000 cycles in C, 1,100 to
 + * 1,700 in vector floats, about 420 by the shortcut. */
-+int ff_xenon_tune = 8 | 32 | 64 | 128 | 768 | 1024 | 2048 | 4096;
++int ff_xenon_tune = 8 | 32 | 64 | 128 | 768 | 1024 | 2048 | 4096 | 0x400000 | 0x2000000 | 0x4000000 |
++                    0x8000000 | 0x10000000;
 +uint64_t ff_xenon_prof_slice[64][XPROF_SLICE_N] __attribute__((aligned(128)));
 +uint64_t ff_xenon_prof_main[XPROF_MAIN_N];
 +uint64_t ff_xenon_prof_execute_start;
++uint64_t ff_xenon_head_mark[XHEAD_STAGES];
++uint64_t ff_xenon_head_prof[XHEAD_N];
++uint64_t ff_xenon_mc_hist[3][16], ff_xenon_mc_chroma_rows[3][4], ff_xenon_mc_chroma_calls[3][4];
++uint64_t ff_xenon_mc_shape[7][2];
++uint64_t ff_xenon_intra_hist[4][16];
 +
  void ff_h264_hl_decode_mb(const H264Context *h, H264SliceContext *sl)
 +{
@@ -526,7 +1468,7 @@ index 2db0670..93244b0 100644
      const int mb_xy   = sl->mb_xy;
      const int mb_type = h->cur_pic.mb_type[mb_xy];
 diff --git a/libavcodec/h264_mb_template.c b/libavcodec/h264_mb_template.c
-index d5ea26a..b67854f 100644
+index d5ea26a..2a5d8f8 100644
 --- a/libavcodec/h264_mb_template.c
 +++ b/libavcodec/h264_mb_template.c
 @@ -57,8 +57,27 @@ static av_noinline void FUNC(hl_decode_mb)(const H264Context *h, H264SliceContex
@@ -559,7 +1501,16 @@ index d5ea26a..b67854f 100644
  
      h->list_counts[mb_xy] = sl->list_count;
  
-@@ -176,7 +195,11 @@ static av_noinline void FUNC(hl_decode_mb)(const H264Context *h, H264SliceContex
+@@ -156,6 +175,8 @@ static av_noinline void FUNC(hl_decode_mb)(const H264Context *h, H264SliceContex
+                                uvlinesize, 1, 0, SIMPLE, PIXEL_SHIFT);
+ 
+             if (SIMPLE || !CONFIG_GRAY || !(h->flags & AV_CODEC_FLAG_GRAY)) {
++                if (ff_xenon_prof)   /* moonlight-xbox360 */
++                    ff_xenon_intra_hist[3][sl->chroma_pred_mode & 15]++;
+                 h->hpc.pred8x8[sl->chroma_pred_mode](dest_cb, uvlinesize);
+                 h->hpc.pred8x8[sl->chroma_pred_mode](dest_cr, uvlinesize);
+             }
+@@ -176,7 +197,11 @@ static av_noinline void FUNC(hl_decode_mb)(const H264Context *h, H264SliceContex
                                h->h264chroma.avg_h264_chroma_pixels_tab,
                                h->h264dsp.weight_h264_pixels_tab,
                                h->h264dsp.biweight_h264_pixels_tab);
@@ -572,7 +1523,7 @@ index d5ea26a..b67854f 100644
                  FUNC(hl_motion_420)(h, sl, dest_y, dest_cb, dest_cr,
                                h->h264qpel.put_h264_qpel_pixels_tab,
                                h->h264chroma.put_h264_chroma_pixels_tab,
-@@ -187,8 +210,14 @@ static av_noinline void FUNC(hl_decode_mb)(const H264Context *h, H264SliceContex
+@@ -187,8 +212,14 @@ static av_noinline void FUNC(hl_decode_mb)(const H264Context *h, H264SliceContex
              }
          }
  
@@ -588,7 +1539,7 @@ index d5ea26a..b67854f 100644
          if ((SIMPLE || !CONFIG_GRAY || !(h->flags & AV_CODEC_FLAG_GRAY)) &&
              (sl->cbp & 0x30)) {
 diff --git a/libavcodec/h264_slice.c b/libavcodec/h264_slice.c
-index 32c8f33..9c7a63f 100644
+index 32c8f33..6125aa9 100644
 --- a/libavcodec/h264_slice.c
 +++ b/libavcodec/h264_slice.c
 @@ -1910,6 +1910,10 @@ static int h264_slice_header_parse(const H264Context *h, H264SliceContext *sl,
@@ -611,12 +1562,247 @@ index 32c8f33..9c7a63f 100644
  {
      uint8_t *dest_y, *dest_cb, *dest_cr;
      int linesize, uvlinesize, mb_x, mb_y;
-@@ -2565,7 +2569,36 @@ static void er_add_slice(H264SliceContext *sl,
+@@ -2452,6 +2456,10 @@ static void loop_filter(const H264Context *h, H264SliceContext *sl, int start_x,
+         return;
+ 
+     if (sl->deblocking_filter) {
++#if ARCH_PPC && HAVE_ALTIVEC && HAVE_BIGENDIAN
++        /* moonlight-xbox360: a macroblock at a time in vector code where the picture allows (h264_loopfilter.c). */
++        const int xenon_deblock = ff_h264_xenon_deblock_ok(h, sl);
++#endif
+         for (mb_x = start_x; mb_x < end_x; mb_x++)
+             for (mb_y = end_mb_y - FRAME_MBAFF(h); mb_y <= end_mb_y; mb_y++) {
+                 int mb_xy, mb_type;
+@@ -2488,6 +2496,11 @@ static void loop_filter(const H264Context *h, H264SliceContext *sl, int start_x,
+                 }
+                 backup_mb_border(h, sl, dest_y, dest_cb, dest_cr, linesize,
+                                  uvlinesize, 0);
++#if ARCH_PPC && HAVE_ALTIVEC && HAVE_BIGENDIAN
++                if (xenon_deblock && ff_h264_xenon_filter_mb(h, sl, mb_x, mb_y, dest_y, dest_cb, dest_cr, linesize,
++                                                             uvlinesize))
++                    continue;
++#endif
+                 if (fill_filter_caches(h, sl, mb_type))
+                     continue;
+                 sl->chroma_qp[0] = get_chroma_qp(h->ps.pps, 0, h->cur_pic.qscale_table[mb_xy]);
+@@ -2565,7 +2578,253 @@ static void er_add_slice(H264SliceContext *sl,
      }
  }
  
++#if HAVE_THREADS
++/* moonlight-xbox360: cross-thread deblocking (H264Context.xdbk, h264dec.h). A phone's stream is one slice a frame,
++ * decoded by frame threads: each thread a frame, the next frame's thread waiting whenever it needs rows of this one
++ * that aren't done. On the console those waits were a fifth of the workers' time, and deblocking, which a row must
++ * have had before another frame may read it, was as much work (decbench, 2026-11-26).
++ *
++ * So for such a picture (xdbk_begin's conditions) a row may be filtered once XDBK_LAG rows are reconstructed past
++ * its start, by whoever takes it under the picture's progress lock. The owner takes it as each row ends, unless a
++ * thread is asleep waiting for this picture (xdbk.waiters): then the row is left to that thread, which wakes and
++ * filters it (ff_h264_xenon_await) while the owner goes on reconstructing; XDBK_OWN rows piled up, or the slice's
++ * end (xdbk_finish), and the owner filters them after all. Rows are filtered in order, one thread at a time, in a
++ * slice context of their own, and progress is reported as decode_finish_row reports it; the pictures come out the
++ * same. (Leaving every row to the next frame's thread, waiting or not, moved 60% of the filtering there and won
++ * nothing: 19.8 ms a frame both ways, decbench 2026-11-26. It is the sleeping threads' time that is free.)
++ *
++ * Why XDBK_LAG: the row below is predicted (intra) from this row's last line unfiltered, which hl_decode_mb swaps
++ * into the frame from top_borders and out again; the filter must not be at work on that line meanwhile. Once the
++ * row below is reconstructed nothing but the filter touches this row. top_borders is filled by the owner as each
++ * row ends (the filter did it as it went). */
++enum { XDBK_TUNE = 0x100000, XDBK_LAG = 2, XDBK_OWN = 4 };
++
++/* A whole macroblock row of a frame picture, as loop_filter_untimed filters it, without the borders' backup. */
++static void xdbk_filter_row(const H264Context *h, H264SliceContext *sl, int mb_y)
++{
++    const int old_slice_type = sl->slice_type;
++    const int linesize = sl->linesize, uvlinesize = sl->uvlinesize;
++
++    for (int mb_x = 0; mb_x < h->mb_width; mb_x++) {
++        const int mb_xy   = sl->mb_xy = mb_x + mb_y * h->mb_stride;
++        const int mb_type = h->cur_pic.mb_type[mb_xy];
++        uint8_t *dest_y   = h->cur_pic.f->data[0] + (mb_x + mb_y * linesize) * 16;
++        uint8_t *dest_cb  = h->cur_pic.f->data[1] + mb_x * 8 + mb_y * uvlinesize * 8;
++        uint8_t *dest_cr  = h->cur_pic.f->data[2] + mb_x * 8 + mb_y * uvlinesize * 8;
++
++        sl->mb_x          = mb_x;
++        sl->mb_y          = mb_y;
++        sl->mb_linesize   = linesize;
++        sl->mb_uvlinesize = uvlinesize;
++        if (fill_filter_caches(h, sl, mb_type))
++            continue;
++        sl->chroma_qp[0] = get_chroma_qp(h->ps.pps, 0, h->cur_pic.qscale_table[mb_xy]);
++        sl->chroma_qp[1] = get_chroma_qp(h->ps.pps, 1, h->cur_pic.qscale_table[mb_xy]);
++        ff_h264_filter_mb_fast(h, sl, mb_x, mb_y, dest_y, dest_cb, dest_cr, linesize, uvlinesize);
++    }
++    sl->slice_type = old_slice_type;
++}
++
++/* The picture's progress once row mb_y is filtered, as decode_finish_row works it out (the rows above the last 20
++ * lines, which the row below's filtering may still change; all of it after the last row). */
++static void xdbk_report(const H264Context *h, ThreadFrame *tf, int mb_y, int quiet)
++{
++    const int pic_height = 16 * h->mb_height;
++    int top = 16 * mb_y - (16 + 4), height = 16;
++
++    if (16 * mb_y + 16 >= pic_height)
++        height += 16 + 4;
++    if (top + height < 0 || quiet)
++        return;
++    height = FFMIN(height, pic_height - top);
++    if (top < 0) {
++        height += top;
++        top     = 0;
++    }
++    ff_thread_report_progress(tf, top + height - 1, 0);
++}
++
++/* With the picture's progress lock held, no filter at work and a row free to filter: filters it, the lock let go
++ * meanwhile. h is the picture's owner's context whoever calls; tf the caller's own handle on the picture. */
++static void xdbk_one(H264Context *h, ThreadFrame *tf)
++{
++    const int row = h->xdbk.row, quiet = h->xdbk.quiet;
++
++    h->xdbk.busy = 1;
++    ff_xenon_progress_unlock(tf);
++    xdbk_filter_row(h, h->xdbk.sl, row);
++    ff_xenon_progress_lock(tf);
++    h->xdbk.row  = row + 1;
++    h->xdbk.busy = 0;
++    ff_xenon_progress_broadcast(tf);
++    ff_xenon_progress_unlock(tf);
++    xdbk_report(h, tf, row, quiet);
++    ff_xenon_progress_lock(tf);
++}
++
++/* The owner, as a slice starts: on for a frame picture's first slice from its first macroblock, 8-bit 4:2:0, with
++ * deblocking, decoded by frame threads in one slice context. A second slice (xdbk_finish at the first one's end
++ * turns it off) and every other kind of picture are filtered as ever. */
++static void xdbk_begin(H264Context *h, H264SliceContext *sl)
++{
++    ThreadFrame *const tf = &h->cur_pic_ptr->tf;
++
++    if (!(ff_xenon_tune & XDBK_TUNE) || !(h->avctx->active_thread_type & FF_THREAD_FRAME) ||
++        h->nb_slice_ctx != 1 || !sl->deblocking_filter || h->postpone_filter || sl->mb_x || sl->mb_y ||
++        FRAME_MBAFF(h) || h->picture_structure != PICT_FRAME || h->pixel_shift ||
++        h->ps.sps->chroma_format_idc != 1 || (h->flags & AV_CODEC_FLAG_GRAY) || h->avctx->draw_horiz_band ||
++        !tf->progress || tf->owner[0] != h->avctx || h->xdbk.on)
++        return;
++    if (!h->xdbk.sl && !(h->xdbk.sl = av_malloc(sizeof(*h->xdbk.sl))))
++        return;
++    ff_xenon_progress_lock(tf);
++    *h->xdbk.sl            = *sl;
++    h->xdbk.sl->linesize   = h->cur_pic_ptr->f->linesize[0];
++    h->xdbk.sl->uvlinesize = h->cur_pic_ptr->f->linesize[1];
++    h->xdbk.row   = h->xdbk.recon = h->xdbk.final = h->xdbk.busy = h->xdbk.waiters = 0;
++    h->xdbk.quiet = h->droppable || h->er.error_occurred;
++    h->xdbk.id    = tf->progress;
++    h->xdbk.on    = 1;
++    ff_xenon_progress_broadcast(tf);
++    ff_xenon_progress_unlock(tf);
++}
++
++/* The owner, a row reconstructed: in place of loop_filter and decode_finish_row. */
++static void xdbk_row_done(H264Context *h, H264SliceContext *sl)
++{
++    ThreadFrame *const tf = &h->cur_pic_ptr->tf;
++    const int mb_y = sl->mb_y;
++
++    for (int mb_x = 0; mb_x < h->mb_width; mb_x++) {
++        sl->mb_x = mb_x;
++        backup_mb_border(h, sl, h->cur_pic.f->data[0] + (mb_x + mb_y * sl->linesize) * 16,
++                         h->cur_pic.f->data[1] + mb_x * 8 + mb_y * sl->uvlinesize * 8,
++                         h->cur_pic.f->data[2] + mb_x * 8 + mb_y * sl->uvlinesize * 8,
++                         sl->linesize, sl->uvlinesize, 0);
++    }
++    sl->mb_x = h->mb_width;
++
++    ff_xenon_progress_lock(tf);
++    h->xdbk.recon = mb_y + 1;
++    h->xdbk.quiet = h->droppable || h->er.error_occurred;
++    ff_xenon_progress_broadcast(tf);
++    /* The rows free to filter: left to a thread asleep for them, if there is one and they haven't piled up. */
++    /* TEST (decbench), ff_xenon_tune's 0x200000: every row is left, a thread asleep for it or not. */
++    while (!h->xdbk.busy && h->xdbk.row + XDBK_LAG <= h->xdbk.recon &&
++           ((!h->xdbk.waiters && !(ff_xenon_tune & 0x200000)) || h->xdbk.recon - h->xdbk.row >= XDBK_OWN))
++        xdbk_one(h, tf);
++    ff_xenon_progress_unlock(tf);
++}
++
++/* The owner, done reconstructing (the slice's end, an error, a part of a row to filter the usual way): the rows
++ * left are filtered, by this thread and any that wait for them, and the picture goes on as ever. */
++static void xdbk_finish(H264Context *h)
++{
++    ThreadFrame *const tf = &h->cur_pic_ptr->tf;
++
++    if (!h->xdbk.on)
++        return;
++    ff_xenon_progress_lock(tf);
++    h->xdbk.final = 1;
++    h->xdbk.quiet = h->droppable || h->er.error_occurred;
++    ff_xenon_progress_broadcast(tf);
++    while (h->xdbk.busy || h->xdbk.row < h->xdbk.recon) {
++        if (h->xdbk.busy)
++            ff_xenon_progress_wait(tf);
++        else
++            xdbk_one(h, tf);
++    }
++    h->xdbk.on = 0;
++    ff_xenon_progress_broadcast(tf);
++    ff_xenon_progress_unlock(tf);
++}
++
++/* A thread that needs pic (a frame it predicts from) up to pixel row `row`: as ff_thread_await_progress, but while
++ * it waits it filters the rows of pic that are ready for it. */
++void ff_h264_xenon_await(const H264Picture *pic, int row)
++{
++    const ThreadFrame *const tf = &pic->tf;
++
++    if (ff_xenon_progress_get(tf) >= row)
++        return;
++    if (!(ff_xenon_tune & XDBK_TUNE)) {
++        ff_thread_await_progress(tf, row, 0);
++        return;
++    }
++
++    H264Context *const o = tf->owner[0]->priv_data;   /* the picture's owner */
++    const uint64_t t0 = ff_xenon_ticks();
++    uint64_t helped = 0;
++    int rows = 0;
++
++    ff_xenon_progress_lock(tf);
++    while (ff_xenon_progress_get(tf) < row) {
++        if (o->xdbk.on && o->xdbk.id == tf->progress && !o->xdbk.busy &&
++            o->xdbk.row + (o->xdbk.final ? 1 : XDBK_LAG) <= o->xdbk.recon) {
++            const uint64_t t = ff_xenon_ticks();
++            xdbk_one(o, (ThreadFrame *)tf);
++            helped += ff_xenon_ticks() - t;
++            rows++;
++        } else {
++            const int counted = o->xdbk.on && o->xdbk.id == tf->progress;
++            o->xdbk.waiters += counted;
++            ff_xenon_progress_wait(tf);
++            /* Still this picture's count, unless its owner has begun another meanwhile (it starts from none). */
++            if (counted && o->xdbk.on && o->xdbk.id == tf->progress && o->xdbk.waiters > 0)
++                o->xdbk.waiters--;
++        }
++    }
++    ff_xenon_progress_unlock(tf);
++    ff_xenon_frame_prof_add(XFRAME_AWAIT, ff_xenon_ticks() - t0 - helped);
++    ff_xenon_frame_prof_add(XFRAME_AWAITS, 256);
++    ff_xenon_frame_prof_add(XFRAME_HELP, helped);
++    ff_xenon_frame_prof_add(XFRAME_HELPS, 256 * (uint64_t)rows);
++}
++#else
++#define xdbk_begin(h, sl)
++#define xdbk_finish(h)
++void ff_h264_xenon_await(const H264Picture *pic, int row)
++{
++    ff_thread_await_progress(&pic->tf, row, 0);
++}
++#endif
++
 +static void loop_filter(const H264Context *h, H264SliceContext *sl, int start_x, int end_x)
 +{
++    xdbk_finish((H264Context *)h);   /* a part of a row, or a slice that isn't the picture's first: the usual way */
 +    if (!ff_xenon_prof) {
 +        loop_filter_untimed(h, sl, start_x, end_x);
 +    } else {
@@ -631,11 +1817,16 @@ index 32c8f33..9c7a63f 100644
  static int decode_slice(struct AVCodecContext *avctx, void *arg)
 +{
 +    H264SliceContext *sl = arg;
-+    if (!ff_xenon_prof)
-+        return decode_slice_untimed(avctx, arg);
++    xdbk_begin((H264Context *)sl->h264, sl);
++    if (!ff_xenon_prof) {
++        const int ret = decode_slice_untimed(avctx, arg);
++        xdbk_finish((H264Context *)sl->h264);
++        return ret;
++    }
 +    uint64_t *const p = ff_xenon_prof_slice[sl - sl->h264->slice_ctx];
 +    const uint64_t t0 = ff_xenon_ticks();
 +    const int ret = decode_slice_untimed(avctx, arg);
++    xdbk_finish((H264Context *)sl->h264);
 +    const uint64_t t1 = ff_xenon_ticks();
 +    p[XPROF_TOTAL] += t1 - t0;
 +    p[XPROF_START] += t0 - ff_xenon_prof_execute_start;
@@ -648,7 +1839,43 @@ index 32c8f33..9c7a63f 100644
  {
      H264SliceContext *sl = arg;
      const H264Context *h = sl->h264;
-@@ -2777,7 +2810,19 @@ finish:
+@@ -2661,9 +2920,17 @@ static int decode_slice(struct AVCodecContext *avctx, void *arg)
+             }
+ 
+             if (++sl->mb_x >= h->mb_width) {
++#if HAVE_THREADS
++                if (h->xdbk.on) {   /* moonlight-xbox360: left for whoever needs the row first */
++                    xdbk_row_done((H264Context *)h, sl);
++                    sl->mb_x = lf_x_start = 0;
++                } else
++#endif
++                {
+                 loop_filter(h, sl, lf_x_start, sl->mb_x);
+                 sl->mb_x = lf_x_start = 0;
+                 decode_finish_row(h, sl);
++                }
+                 ++sl->mb_y;
+                 if (FIELD_OR_MBAFF_PICTURE(h)) {
+                     ++sl->mb_y;
+@@ -2718,9 +2985,17 @@ static int decode_slice(struct AVCodecContext *avctx, void *arg)
+             }
+ 
+             if (++sl->mb_x >= h->mb_width) {
++#if HAVE_THREADS
++                if (h->xdbk.on) {   /* moonlight-xbox360: left for whoever needs the row first */
++                    xdbk_row_done((H264Context *)h, sl);
++                    sl->mb_x = lf_x_start = 0;
++                } else
++#endif
++                {
+                 loop_filter(h, sl, lf_x_start, sl->mb_x);
+                 sl->mb_x = lf_x_start = 0;
+                 decode_finish_row(h, sl);
++                }
+                 ++sl->mb_y;
+                 if (FIELD_OR_MBAFF_PICTURE(h)) {
+                     ++sl->mb_y;
+@@ -2777,7 +3052,24 @@ finish:
   *
   * @param h h264 master context
   */
@@ -664,12 +1891,40 @@ index 32c8f33..9c7a63f 100644
 +    return ret;
 +}
 +
++static int decode_slice_ordered(struct AVCodecContext *avctx, void *arg)
++{
++    return decode_slice(avctx, *(H264SliceContext **)arg);
++}
++
 +static int execute_decode_slices(H264Context *h)
  {
      AVCodecContext *const avctx = h->avctx;
      H264SliceContext *sl;
+@@ -2822,6 +3114,22 @@ int ff_h264_execute_decode_slices(H264Context *h)
+             sl->next_slice_idx = next_slice_idx;
+         }
+ 
++        /* moonlight-xbox360 (ff_xenon_tune & 0x4000000): with more slices than threads the threads take them from
++         * a queue, in the stream's order as FFmpeg has it, so the frame ends with whichever slices come last, each
++         * on a thread of its own while the others have run out of work (a sixth of six threads' time, measured).
++         * Largest first: the frame then ends with its smallest slices, and the threads finish close together. A
++         * slice's size in bytes stands for the time it will take (every slice of a stream has about as many
++         * macroblocks). The slices don't depend on each other's order: they already run side by side. */
++        if ((ff_xenon_tune & 0x4000000) && context_count > avctx->thread_count && context_count <= 64) {
++            H264SliceContext *order[64];
++            for (i = 0; i < context_count; i++) {
++                H264SliceContext *const cur = &h->slice_ctx[i];
++                for (j = i; j > 0 && order[j - 1]->gb.size_in_bits < cur->gb.size_in_bits; j--)
++                    order[j] = order[j - 1];
++                order[j] = cur;
++            }
++            avctx->execute(avctx, decode_slice_ordered, order, NULL, context_count, sizeof(order[0]));
++        } else
+         avctx->execute(avctx, decode_slice, h->slice_ctx,
+                        NULL, context_count, sizeof(h->slice_ctx[0]));
+ 
 diff --git a/libavcodec/h264dec.c b/libavcodec/h264dec.c
-index 0154fe1..bd7f5cc 100644
+index 0154fe1..c1de02d 100644
 --- a/libavcodec/h264dec.c
 +++ b/libavcodec/h264dec.c
 @@ -319,6 +319,12 @@ static int h264_init_context(AVCodecContext *avctx, H264Context *h)
@@ -685,7 +1940,15 @@ index 0154fe1..bd7f5cc 100644
      h->slice_ctx = av_calloc(h->nb_slice_ctx, sizeof(*h->slice_ctx));
      if (!h->slice_ctx) {
          h->nb_slice_ctx = 0;
-@@ -587,7 +593,19 @@ static void debug_green_metadata(const H264SEIGreenMetaData *gm, void *logctx)
+@@ -356,6 +362,7 @@ static av_cold int h264_decode_end(AVCodecContext *avctx)
+ 
+     ff_h264_remove_all_refs(h);
+     ff_h264_free_tables(h);
++    av_freep(&h->xdbk.sl);   /* moonlight-xbox360: cross-thread deblocking's slice context */
+ 
+     for (i = 0; i < H264_MAX_PICTURE_COUNT; i++) {
+         h264_free_pic(h, &h->DPB[i]);
+@@ -587,7 +594,19 @@ static void debug_green_metadata(const H264SEIGreenMetaData *gm, void *logctx)
      }
  }
  
@@ -705,7 +1968,7 @@ index 0154fe1..bd7f5cc 100644
  {
      AVCodecContext *const avctx = h->avctx;
      int nals_needed = 0; ///< number of NALs that need decoding before the next frame thread starts
-@@ -612,8 +630,11 @@ static int decode_nal_units(H264Context *h, const uint8_t *buf, int buf_size)
+@@ -612,8 +631,11 @@ static int decode_nal_units(H264Context *h, const uint8_t *buf, int buf_size)
              h->is_avc = 1;
      }
  
@@ -717,7 +1980,7 @@ index 0154fe1..bd7f5cc 100644
      if (ret < 0) {
          av_log(avctx, AV_LOG_ERROR,
                 "Error splitting the input into NAL units.\n");
-@@ -1031,8 +1052,23 @@ static int send_next_delayed_frame(H264Context *h, AVFrame *dst_frame,
+@@ -1031,8 +1053,23 @@ static int send_next_delayed_frame(H264Context *h, AVFrame *dst_frame,
      return buf_index;
  }
  
@@ -742,7 +2005,7 @@ index 0154fe1..bd7f5cc 100644
      const uint8_t *buf = avpkt->data;
      int buf_size       = avpkt->size;
 diff --git a/libavcodec/h264dec.h b/libavcodec/h264dec.h
-index ccd7583..d9b2e6d 100644
+index ccd7583..f074749 100644
 --- a/libavcodec/h264dec.h
 +++ b/libavcodec/h264dec.h
 @@ -58,7 +58,8 @@
@@ -755,7 +2018,31 @@ index ccd7583..d9b2e6d 100644
  
  #ifdef ALLOW_INTERLACE
  #define MB_MBAFF(h)    (h)->mb_mbaff
-@@ -608,6 +609,54 @@ int ff_h264_decode_ref_pic_marking(H264SliceContext *sl, GetBitContext *gb,
+@@ -580,6 +581,23 @@ typedef struct H264Context {
+     int non_gray;                       ///< Did we encounter a intra frame after a gray gap frame
+     int noref_gray;
+     int skip_gray;
++
++    /* moonlight-xbox360: cross-thread deblocking (h264_slice.c, "xdbk"; ff_xenon_tune's 0x100000). With frame
++     * threads, the thread decoding the next frame waits for this picture's rows, and what it waits for is their
++     * deblocking. So while this is on, the picture's owner doesn't filter a row as it finishes it: whoever needs
++     * the row first filters it, the waiting thread as a rule, in the time it would have slept. All but sl under
++     * the picture's progress lock (ff_xenon_progress_lock); last in the struct, which is never copied whole. */
++    struct {
++        int on;        ///< this picture's rows are filtered on demand (set and cleared by its owner)
++        int busy;      ///< a thread is filtering row `row` now
++        int final;     ///< no more rows will be reconstructed: all those that are may be filtered
++        int row;       ///< the next macroblock row to filter
++        int recon;     ///< macroblock rows reconstructed so far
++        int quiet;     ///< progress isn't reported for this picture (as decode_finish_row decides)
++        int waiters;   ///< threads asleep in ff_h264_xenon_await for this picture's rows
++        const void *id;   ///< the picture's ThreadFrame.progress: which picture this is about
++        struct H264SliceContext *sl;   ///< a copy of the slice's context for the filter to work in
++    } xdbk;
+ } H264Context;
+ 
+ extern const uint16_t ff_h264_mb_sizes[4];
+@@ -608,6 +626,91 @@ int ff_h264_decode_ref_pic_marking(H264SliceContext *sl, GetBitContext *gb,
                                     const H2645NAL *nal, void *logctx);
  
  void ff_h264_hl_decode_mb(const H264Context *h, H264SliceContext *sl);
@@ -776,12 +2063,44 @@ index ccd7583..d9b2e6d 100644
 + * slice's start and end, counted from the moment the frame's slices were handed to the threads. */
 +enum { XPROF_SKIP, XPROF_HEAD, XPROF_RESIDUAL, XPROF_MC, XPROF_INTRA, XPROF_IDCT, XPROF_FILTER, XPROF_TOTAL,
 +       XPROF_START, XPROF_END, XPROF_MBS, XPROF_SKIPPED, XPROF_INTRA_MBS, XPROF_SLICES, XPROF_MID,
-+       XPROF_MC_LUMA, XPROF_MC_CHROMA, XPROF_MC_PREFETCH, XPROF_IDCT_LUMA, XPROF_FAST_MBS, XPROF_SLICE_N = 32 };
++       XPROF_MC_LUMA, XPROF_MC_CHROMA, XPROF_MC_PREFETCH, XPROF_IDCT_LUMA, XPROF_FAST_MBS,
++       /* CABAC: the bytes of the stream a macroblock's header took and its coefficients took (MID_AT: where in
++        * the stream the coefficients began). */
++       XPROF_HEAD_BYTES, XPROF_RESIDUAL_BYTES, XPROF_MID_AT, XPROF_SLICE_N = 32 };
 +enum { XPROF_MAIN_FRAME, XPROF_MAIN_SPLIT, XPROF_MAIN_NALS, XPROF_MAIN_EXECUTE, XPROF_MAIN_FRAMES, XPROF_MAIN_N = 8 };
 +extern int ff_xenon_prof;
 +extern uint64_t ff_xenon_prof_slice[64][XPROF_SLICE_N];
 +extern uint64_t ff_xenon_prof_main[XPROF_MAIN_N];
 +extern uint64_t ff_xenon_prof_execute_start;
++/* One thread's profile, CABAC: a macroblock header's stages, timed between marks the parser leaves as it goes
++ * (ff_xenon_head_mark; 0 where it didn't pass), added up for inter and for intra macroblocks apart; and counts.
++ * Stages: the skip flag; neighbours and type; the neighbours' values into the caches; prediction (sub-types, motion
++ * vector differences and their prediction, or intra modes); writing back, the coded block pattern. */
++enum { XHEAD_SKIPFLAG, XHEAD_TYPE, XHEAD_CACHES, XHEAD_PREDICT, XHEAD_WRITEBACK, XHEAD_STAGES,
++       XHEAD_INTER = 0, XHEAD_INTRA = XHEAD_STAGES,
++       XHEAD_MVDS = 2 * XHEAD_STAGES,   /* motion vector differences read (pairs) */
++       XHEAD_MC_CALLS,                  /* motion compensation: blocks predicted (mc_dir_part) */
++       XHEAD_WHOLE,                     /* ticks in the whole-pixel path (xenon_whole_pixel_mb), where it served */
++       XHEAD_N = 16 };
++extern uint64_t ff_xenon_head_mark[XHEAD_STAGES];
++extern uint64_t ff_xenon_head_prof[XHEAD_N];
++/* With ff_xenon_prof, motion compensation's calls: luma by block size (16, 8, 4) and quarter-pixel position (x + 4y);
++ * chroma by width (8, 4, 2) and kind (bit 0: a fraction across, bit 1: down), rows and calls, both planes. */
++extern uint64_t ff_xenon_mc_hist[3][16], ff_xenon_mc_chroma_rows[3][4], ff_xenon_mc_chroma_calls[3][4];
++extern uint64_t ff_xenon_mc_shape[7][2];
++/* Intra blocks by kind, with ff_xenon_prof: [0] 16x16 by mode, [1] 4x4 and [2] 8x8 by direction (and at 12 blocks
++ * with coefficients, 13 with a DC alone, 14 with none), [3] chroma by mode. */
++extern uint64_t ff_xenon_intra_hist[4][16];
++/* Frame threads (pthread_frame.c), with ff_xenon_frame_prof set: what the workers' time went on, in timebase ticks
++ * / 256, added up over all of them. WORK: from a worker getting a packet to its frame being done, the waits below
++ * included; AWAIT: blocked until the picture it predicts from has the rows it needs (AWAITS: how many times);
++ * IDLE: waiting for a packet; FRAMES: frames decoded. */
++enum { XFRAME_WORK, XFRAME_AWAIT, XFRAME_AWAITS, XFRAME_IDLE, XFRAME_FRAMES, XFRAME_HELP, XFRAME_HELPS,
++       XFRAME_N = 8 };   /* HELP: filtering another thread's picture while waiting for it (HELPS: rows) */
++/* h264_slice.c: wait for pixel row `row` of pic (a frame), filtering its rows meanwhile if that is what it lacks. */
++void ff_h264_xenon_await(const H264Picture *pic, int row);
++extern int ff_xenon_frame_prof;
++extern uint32_t ff_xenon_frame_prof_ticks[XFRAME_N];
 +/* moonlight-xbox360, for decbench: experiments switched on by bits. 1: no prefetching at all; 2: prefetch 128 bytes
 + * ahead (this CPU's cache line) instead of 64; 4: the picture being written is prefetched for writing (dcbtst);
 + * 8: a 16x16 block predicted from a whole-pixel position inside the picture is copied by code of its own
@@ -799,6 +2118,11 @@ index ccd7583..d9b2e6d 100644
 +void ff_xenon_touch_written(const H264Context *h, const H264SliceContext *sl);
 +void ff_xenon_touch_read(const H264Context *h, const H264SliceContext *sl);
 +extern int ff_xenon_tune;
++/* moonlight-xbox360 (ff_xenon_tune's 0x400000): deblocking a macroblock at a time in Xenon's vector code
++ * (h264_loopfilter.c, ppc/h264_xenon_deblock.h). */
++int ff_h264_xenon_deblock_ok(const H264Context *h, const H264SliceContext *sl);
++int ff_h264_xenon_filter_mb(const H264Context *h, const H264SliceContext *sl, int mb_x, int mb_y, uint8_t *img_y,
++                            uint8_t *img_cb, uint8_t *img_cr, unsigned int linesize, unsigned int uvlinesize);
 +static av_always_inline uint64_t ff_xenon_ticks(void)
 +{
 +#if ARCH_PPC
@@ -878,7 +2202,7 @@ index 01e310e..b055573 100644
      if (s->avctx->pix_fmt == AV_PIX_FMT_NONE) {
          av_log(s->avctx, AV_LOG_ERROR,
 diff --git a/libavcodec/mpegvideo_dec.c b/libavcodec/mpegvideo_dec.c
-index 0c2937a..f518094 100644
+index 0c2937a..3cb14f7 100644
 --- a/libavcodec/mpegvideo_dec.c
 +++ b/libavcodec/mpegvideo_dec.c
 @@ -35,6 +35,11 @@
@@ -893,7 +2217,7 @@ index 0c2937a..f518094 100644
  #include "mpegvideo.h"
  #include "mpegvideodec.h"
  #include "mpeg4videodec.h"
-@@ -900,14 +905,75 @@ static inline void add_dct(MpegEncContext *s,
+@@ -900,14 +905,119 @@ static inline void add_dct(MpegEncContext *s,
                             int16_t *block, int i, uint8_t *dest, int line_size)
  {
      if (s->block_last_index[i] >= 0) {
@@ -920,6 +2244,50 @@ index 0c2937a..f518094 100644
 +#endif
 +    s->idsp.idct_put(dest, line_size, block);
 +}
++
++#ifdef AVCODEC_PPC_MPEG_XENON_VMX_H
++/* moonlight-xbox360 (ff_xenon_tune's bit 0x2000000): MPEG-2's commonest prediction, a 16x16 block of a frame picture
++ * from the picture before, done here: ff_mpv_motion gets to the same three copies through a call, a switch and the
++ * cases of every codec that shares it. The block copies alone take 860 to 1,650 cycles a macroblock on Xenon and
++ * motion as a whole 3,555 (decbench, 2026-11-27). The same arithmetic as mpeg_motion_internal for MPEG-2 4:2:0, and
++ * the same lines asked for ahead as prefetch_motion. Returns 0, with nothing done, for anything else: a vector
++ * reaching outside the picture included, which mpeg_motion_internal logs and skips.
++ * Bit 0x1000000 is decbench's TEST: every block read from one small window of the reference, which stays in the
++ * cache (a wrong picture): the time saved is what waiting for the reference's memory costs. */
++static av_always_inline int xenon_mpeg2_motion(MpegEncContext *s, uint8_t *dest_y, uint8_t *dest_cb, uint8_t *dest_cr)
++{
++    if (!(ff_xenon_tune & 0x2000000) || s->codec_id != AV_CODEC_ID_MPEG2VIDEO || s->mv_type != MV_TYPE_16X16 ||
++        s->mv_dir != MV_DIR_FORWARD || s->picture_structure != PICT_FRAME || !s->chroma_x_shift ||
++        !s->chroma_y_shift || (s->avctx->flags & AV_CODEC_FLAG_GRAY))
++        return 0;
++    const int motion_x = s->mv[0][0][0], motion_y = s->mv[0][0][1];
++    const int dxy = ((motion_y & 1) << 1) | (motion_x & 1);
++    const int src_x = s->mb_x * 16 + (motion_x >> 1), src_y = s->mb_y * 16 + (motion_y >> 1);
++    if ((unsigned)src_x >= FFMAX(s->h_edge_pos - (motion_x & 1) - 15, 0) ||
++        (unsigned)src_y >= FFMAX(s->v_edge_pos - (motion_y & 1) - 15, 0))
++        return 0;
++    const int mx = motion_x / 2, my = motion_y / 2;
++    const int uvdxy = ((my & 1) << 1) | (mx & 1);
++    const int uvsrc_x = s->mb_x * 8 + (mx >> 1), uvsrc_y = s->mb_y * 8 + (my >> 1);
++    const ptrdiff_t linesize = s->cur_pic.linesize[0], uvlinesize = s->cur_pic.linesize[1];
++    uint8_t *const *const ref = s->last_pic.data;
++    const uint8_t *ptr_y = ref[0] + src_y * linesize + src_x;
++    const uint8_t *ptr_cb = ref[1] + uvsrc_y * uvlinesize + uvsrc_x, *ptr_cr = ref[2] + uvsrc_y * uvlinesize + uvsrc_x;
++    /* As prefetch_motion: the lines four macroblocks on, a few rows of them a macroblock. */
++    s->vdsp.prefetch(ptr_y + 8 + (s->mb_x & 3) * 4 * s->linesize + 64, s->linesize, 4);
++    s->vdsp.prefetch(ref[1] + ((src_x + 8) >> 1) + ((src_y >> 1) + (s->mb_x & 7)) * s->uvlinesize + 64, ref[2] - ref[1],
++                     2);
++    if (ff_xenon_tune & 0x1000000) {
++        ptr_y = ref[0] + 64 + (src_x & 15) + 64 * linesize;
++        ptr_cb = ref[1] + 32 + (uvsrc_x & 7) + 32 * uvlinesize;
++        ptr_cr = ref[2] + 32 + (uvsrc_x & 7) + 32 * uvlinesize;
++    }
++    s->hdsp.put_pixels_tab[0][dxy](dest_y, ptr_y, linesize, 16);
++    s->hdsp.put_pixels_tab[1][uvdxy](dest_cb, ptr_cb, uvlinesize, 8);
++    s->hdsp.put_pixels_tab[1][uvdxy](dest_cr, ptr_cr, uvlinesize, 8);
++    return 1;
++}
++#endif
 +
  #define IS_ENCODER 0
  #include "mpv_reconstruct_mb_template.c"
@@ -970,10 +2338,22 @@ index 0c2937a..f518094 100644
      if (s->avctx->debug & FF_DEBUG_DCT_COEFF) {
         /* print DCT coefficients */
 diff --git a/libavcodec/mpv_reconstruct_mb_template.c b/libavcodec/mpv_reconstruct_mb_template.c
-index 50f76fa..61478ae 100644
+index 50f76fa..63d2d2d 100644
 --- a/libavcodec/mpv_reconstruct_mb_template.c
 +++ b/libavcodec/mpv_reconstruct_mb_template.c
-@@ -153,6 +153,10 @@ void mpv_reconstruct_mb_internal(MpegEncContext *s, int16_t block[12][64],
+@@ -122,6 +122,11 @@ void mpv_reconstruct_mb_internal(MpegEncContext *s, int16_t block[12][64],
+                 }
+             }
+ 
++#ifdef AVCODEC_PPC_MPEG_XENON_VMX_H
++            /* moonlight-xbox360: MPEG-2's 16x16 frame prediction, directly (mpegvideo_dec.c). */
++            if (!lowres_flag && xenon_mpeg2_motion(s, dest_y, dest_cb, dest_cr)) {
++            } else
++#endif
+             if (lowres_flag) {
+                 const h264_chroma_mc_func *op_pix = s->h264chroma.put_h264_chroma_pixels_tab;
+ 
+@@ -153,6 +158,10 @@ void mpv_reconstruct_mb_internal(MpegEncContext *s, int16_t block[12][64],
                  }
              }
  
@@ -984,7 +2364,7 @@ index 50f76fa..61478ae 100644
              /* skip dequant / idct if we are really late ;) */
              if (s->avctx->skip_idct) {
                  if(  (s->avctx->skip_idct >= AVDISCARD_NONREF && s->pict_type == AV_PICTURE_TYPE_B)
-@@ -252,15 +256,16 @@ void mpv_reconstruct_mb_internal(MpegEncContext *s, int16_t block[12][64],
+@@ -252,15 +261,16 @@ void mpv_reconstruct_mb_internal(MpegEncContext *s, int16_t block[12][64],
              }
  #if !IS_ENCODER
                else {
@@ -1021,12 +2401,519 @@ index ae3c1b1..904515c 100644
  #if HAVE_ALTIVEC
      if (!PPC_ALTIVEC(av_get_cpu_flags()))
          return;
+diff --git a/libavcodec/ppc/h264_xenon_deblock.h b/libavcodec/ppc/h264_xenon_deblock.h
+new file mode 100644
+index 0000000..9d396f1
+--- /dev/null
++++ b/libavcodec/ppc/h264_xenon_deblock.h
+@@ -0,0 +1,501 @@
++/* H.264 deblocking for Xenon (Xbox 360), a macroblock at a time: 8-bit, 4:2:0, frame macroblocks.
++ * Part of FFmpeg, under its license (LGPL 2.1 or later, COPYING.LGPLv2.1); patches/ffmpeg-xenon-vmx128.patch.
++ *
++ * FFmpeg filters an edge a call: sixteen pixels of luma, or eight of one chroma plane. On this CPU that way costs
++ * some 12,000 cycles a macroblock (measured, 2026-11-26), little of it the filter's arithmetic: every call takes its
++ * thresholds through memory (a store, then a vector load of the same bytes: about 60 cycles waiting for the store),
++ * a vertical edge is gathered row by row and written back through a buffer, four bytes a row (sixteen more such
++ * waits), and the strengths are decided a block edge at a time in scalar code after a copy of the macroblock's
++ * motion vectors and counts into a cache.
++ *
++ * Here a macroblock's edges of one direction are one call. Vertical edges: the macroblock's sixteen rows (and four
++ * columns of its left neighbour) are turned into columns in registers, the edges filtered one after another, and the
++ * rows written back whole. Chroma's two planes share a call and a vector: eight lanes each. Thresholds come as
++ * vectors, read from tables by quantiser; nothing goes from an integer register to a vector one.
++ *
++ * Self-contained (altivec.h only): dev/vmx_test checks each kernel against the C filters under QEMU. */
++
++#ifndef AVCODEC_PPC_H264_XENON_DEBLOCK_H
++#define AVCODEC_PPC_H264_XENON_DEBLOCK_H
++
++#include "h264_xenon_vmx.h"
++
++/* Every loop here is over a few vectors held in registers: unrolled, or the arrays would live in memory. */
++#define XD_UNROLL _Pragma("GCC unroll 16")
++
++/* ---- the filters ---- */
++
++/* p1 (or q1) of the normal luma filter: p1 + clip(((p2 + ((p0 + q0 + 1) >> 1)) >> 1) - p1, -tc, tc), in bytes as
++ * FFmpeg's AltiVec filter does it (ppc/h264dsp.c, h264_deblock_q1). */
++XV_INLINE xv_u8 xd_p1(xv_u8 p0, xv_u8 p1, xv_u8 p2, xv_u8 q0, xv_u8 tc)
++{
++    const xv_u8 avg = vec_avg(p0, q0);
++    const xv_u8 odd = vec_and(vec_xor(avg, p2), vec_splat_u8(1));
++    const xv_u8 unclipped = vec_subs(vec_avg(avg, p2), odd);
++    return vec_min(vec_adds(p1, tc), vec_max(vec_subs(p1, tc), unclipped));
++}
++
++/* The normal luma filter (strength under 4) on six vectors of pixels across an edge; tc0 is each pixel's limit from
++ * the standard's table, -1 where the edge is left alone. The arithmetic of h264_loop_filter_luma_altivec. */
++XV_INLINE void xd_luma_normal(xv_u8 p2, xv_u8 *p1, xv_u8 *p0, xv_u8 *q0, xv_u8 *q1, xv_u8 q2, xv_u8 alpha, xv_u8 beta,
++                              xv_s8 tc0)
++{
++    const xv_u8 mask = vec_and(xv_deblock_mask(*p1, *p0, *q0, *q1, alpha, beta),
++                               (xv_u8)vec_cmpgt(tc0, vec_splat_s8(-1)));
++    const xv_u8 p1mask = vec_and(xv_diff_lt(p2, *p0, beta), mask);
++    const xv_u8 q1mask = vec_and(xv_diff_lt(q2, *q0, beta), mask);
++    const xv_u8 new_p1 = xd_p1(*p0, *p1, p2, *q0, vec_and(p1mask, (xv_u8)tc0));
++    const xv_u8 new_q1 = xd_p1(*p0, *q1, q2, *q0, vec_and(q1mask, (xv_u8)tc0));
++    /* tc0, one more for each side whose second pixel is filtered (the masks are -1 there). */
++    const xv_u8 tc = vec_sub(vec_sub(vec_and((xv_u8)tc0, mask), p1mask), q1mask);
++    xv_deblock_p0_q0(*p1, p0, q0, *q1, tc);
++    *p1 = new_p1;
++    *q1 = new_q1;
++}
++
++/* One side of the strong filter's sums, on eight pixels as 16-bit values. */
++XV_INLINE void xd_strong_side(xv_s16 p3, xv_s16 p2, xv_s16 p1, xv_s16 p0, xv_s16 q0, xv_s16 q1, xv_s16 *n0, xv_s16 *n1,
++                              xv_s16 *n2)
++{
++    const xv_u16 one = vec_splat_u16(1), two = vec_splat_u16(2), three = vec_splat_u16(3);
++    const xv_s16 four = vec_splat_s16(4);
++    const xv_s16 s = vec_add(vec_add(p1, p0), q0);
++    /* (p2 + 2*p1 + 2*p0 + 2*q0 + q1 + 4) >> 3 */
++    *n0 = vec_sr(vec_add(vec_add(vec_add(p2, q1), vec_sl(s, one)), four), three);
++    /* (p2 + p1 + p0 + q0 + 2) >> 2 */
++    *n1 = vec_sr(vec_add(vec_add(p2, s), (xv_s16)two), two);
++    /* (2*p3 + 3*p2 + p1 + p0 + q0 + 4) >> 3 */
++    *n2 = vec_sr(vec_add(vec_add(vec_add(vec_sl(vec_add(p3, p2), one), p2), s), four), three);
++}
++
++/* The strong luma filter (strength 4: a macroblock edge with an intra macroblock on a side), FFmpeg's
++ * h264_loop_filter_luma_intra, on eight vectors of pixels across the edge. */
++XV_INLINE void xd_luma_strong(xv_u8 p3, xv_u8 *p2, xv_u8 *p1, xv_u8 *p0, xv_u8 *q0, xv_u8 *q1, xv_u8 *q2, xv_u8 q3,
++                              xv_u8 alpha, xv_u8 beta)
++{
++    const xv_u8 zero = vec_splat_u8(0), two = vec_splat_u8(2);
++    const xv_u8 mask = xv_deblock_mask(*p1, *p0, *q0, *q1, alpha, beta);
++    /* |p0 - q0| < (alpha >> 2) + 2: the longer filters are allowed. */
++    const xv_u8 small = vec_and(mask, xv_diff_lt(*p0, *q0, vec_add(vec_sr(alpha, two), two)));
++    const xv_u8 long_p = vec_and(small, xv_diff_lt(*p2, *p0, beta)), long_q = vec_and(small, xv_diff_lt(*q2, *q0, beta));
++    /* The short filter: (2*p1 + p0 + q1 + 2) >> 2. */
++    const xv_u8 short_p0 = xv_deblock_intra(*p1, *p0, *q1), short_q0 = xv_deblock_intra(*q1, *q0, *p1);
++    xv_s16 a0, a1, a2, b0, b1, b2;
++    xv_u8 long_p0, long_p1, long_p2, long_q0, long_q1, long_q2;
++#define XD_HI(v) ((xv_s16)vec_mergeh(zero, v))
++#define XD_LO(v) ((xv_s16)vec_mergel(zero, v))
++    xd_strong_side(XD_HI(p3), XD_HI(*p2), XD_HI(*p1), XD_HI(*p0), XD_HI(*q0), XD_HI(*q1), &a0, &a1, &a2);
++    xd_strong_side(XD_LO(p3), XD_LO(*p2), XD_LO(*p1), XD_LO(*p0), XD_LO(*q0), XD_LO(*q1), &b0, &b1, &b2);
++    long_p0 = vec_packsu(a0, b0);
++    long_p1 = vec_packsu(a1, b1);
++    long_p2 = vec_packsu(a2, b2);
++    xd_strong_side(XD_HI(q3), XD_HI(*q2), XD_HI(*q1), XD_HI(*q0), XD_HI(*p0), XD_HI(*p1), &a0, &a1, &a2);
++    xd_strong_side(XD_LO(q3), XD_LO(*q2), XD_LO(*q1), XD_LO(*q0), XD_LO(*p0), XD_LO(*p1), &b0, &b1, &b2);
++    long_q0 = vec_packsu(a0, b0);
++    long_q1 = vec_packsu(a1, b1);
++    long_q2 = vec_packsu(a2, b2);
++#undef XD_HI
++#undef XD_LO
++    *p0 = vec_sel(*p0, vec_sel(short_p0, long_p0, long_p), mask);
++    *p1 = vec_sel(*p1, long_p1, long_p);
++    *p2 = vec_sel(*p2, long_p2, long_p);
++    *q0 = vec_sel(*q0, vec_sel(short_q0, long_q0, long_q), mask);
++    *q1 = vec_sel(*q1, long_q1, long_q);
++    *q2 = vec_sel(*q2, long_q2, long_q);
++}
++
++/* A chroma edge on four vectors of pixels: the normal filter (tc 0 where a pixel is left alone), or the intra one. */
++XV_INLINE void xd_chroma_edge(xv_u8 p1, xv_u8 *p0, xv_u8 *q0, xv_u8 q1, xv_u8 alpha, xv_u8 beta, xv_u8 tc, int intra)
++{
++    const xv_u8 mask = xv_deblock_mask(p1, *p0, *q0, q1, alpha, beta);
++    if (!intra) {
++        xv_deblock_p0_q0(p1, p0, q0, q1, vec_and(tc, mask));
++    } else {
++        const xv_u8 new_p0 = xv_deblock_intra(p1, *p0, q1), new_q0 = xv_deblock_intra(q1, *q0, p1);
++        *p0 = vec_sel(*p0, new_p0, mask);
++        *q0 = vec_sel(*q0, new_q0, mask);
++    }
++}
++
++/* ---- rows to columns ---- */
++
++/* Sixteen rows of sixteen bytes to sixteen columns, in place; again, back to rows. Four rounds of merges. */
++XV_INLINE void xd_transpose16(xv_u8 *x)
++{
++    xv_u8 y[16];
++    int i, round;
++    XD_UNROLL
++    for (round = 0; round < 2; round++) {
++        XD_UNROLL
++        for (i = 0; i < 8; i++) {
++            y[2 * i] = vec_mergeh(x[i], x[i + 8]);
++            y[2 * i + 1] = vec_mergel(x[i], x[i + 8]);
++        }
++        XD_UNROLL
++        for (i = 0; i < 8; i++) {
++            x[2 * i] = vec_mergeh(y[i], y[i + 8]);
++            x[2 * i + 1] = vec_mergel(y[i], y[i + 8]);
++        }
++    }
++}
++
++/* The last four bytes of sixteen rows as four columns. */
++XV_INLINE void xd_last4_columns(const xv_u8 *row, xv_u8 *col)
++{
++    xv_u8 a[8], b[4];
++    int i;
++    XD_UNROLL
++    for (i = 0; i < 8; i++)
++        a[i] = vec_mergel(row[i], row[i + 8]);
++    XD_UNROLL
++    for (i = 0; i < 4; i++)
++        b[i] = vec_mergel(a[i], a[i + 4]);
++    {
++        const xv_u8 c0 = vec_mergeh(b[0], b[2]), c1 = vec_mergel(b[0], b[2]);
++        const xv_u8 d0 = vec_mergeh(b[1], b[3]), d1 = vec_mergel(b[1], b[3]);
++        col[0] = vec_mergeh(c0, d0);
++        col[1] = vec_mergel(c0, d0);
++        col[2] = vec_mergeh(c1, d1);
++        col[3] = vec_mergel(c1, d1);
++    }
++}
++
++/* Four columns back to rows: g[k] holds rows 4k to 4k+3, four bytes each. */
++XV_INLINE void xd_4_columns_to_rows(const xv_u8 *col, xv_u8 *g)
++{
++    const xv_u8 e0 = vec_mergeh(col[0], col[2]), e1 = vec_mergel(col[0], col[2]);
++    const xv_u8 f0 = vec_mergeh(col[1], col[3]), f1 = vec_mergel(col[1], col[3]);
++    g[0] = vec_mergeh(e0, f0);
++    g[1] = vec_mergel(e0, f0);
++    g[2] = vec_mergeh(e1, f1);
++    g[3] = vec_mergel(e1, f1);
++}
++
++/* The first eight bytes of sixteen rows as eight columns. */
++XV_INLINE void xd_first8_columns(const xv_u8 *row, xv_u8 *col)
++{
++    xv_u8 b[8], c[8], d[8];
++    int i;
++    XD_UNROLL
++    for (i = 0; i < 8; i++)
++        b[i] = vec_mergeh(row[i], row[i + 8]);
++    XD_UNROLL
++    for (i = 0; i < 4; i++) {
++        c[2 * i] = vec_mergeh(b[i], b[i + 4]);
++        c[2 * i + 1] = vec_mergel(b[i], b[i + 4]);
++    }
++    XD_UNROLL
++    for (i = 0; i < 4; i++) {
++        d[2 * i] = vec_mergeh(c[i], c[i + 4]);
++        d[2 * i + 1] = vec_mergel(c[i], c[i + 4]);
++    }
++    XD_UNROLL
++    for (i = 0; i < 4; i++) {
++        col[2 * i] = vec_mergeh(d[i], d[i + 4]);
++        col[2 * i + 1] = vec_mergel(d[i], d[i + 4]);
++    }
++}
++
++/* Eight columns back to rows: g[k] holds row 2k in its first eight bytes and row 2k+1 in its last. */
++XV_INLINE void xd_8_columns_to_rows(const xv_u8 *col, xv_u8 *g)
++{
++    xv_u8 e[8], f[8];
++    int i;
++    XD_UNROLL
++    for (i = 0; i < 4; i++) {
++        e[2 * i] = vec_mergeh(col[i], col[i + 4]);
++        e[2 * i + 1] = vec_mergel(col[i], col[i + 4]);
++    }
++    XD_UNROLL
++    for (i = 0; i < 4; i++) {
++        f[2 * i] = vec_mergeh(e[i], e[i + 4]);
++        f[2 * i + 1] = vec_mergel(e[i], e[i + 4]);
++    }
++    XD_UNROLL
++    for (i = 0; i < 4; i++) {
++        g[2 * i] = vec_mergeh(f[i], f[i + 4]);
++        g[2 * i + 1] = vec_mergel(f[i], f[i + 4]);
++    }
++}
++
++/* The first eight bytes of eight rows as eight columns, two a vector: o[k] holds column 2k in its first eight bytes
++ * and column 2k+1 in its last. */
++XV_INLINE void xd_8x8_columns(const xv_u8 *row, xv_u8 *o)
++{
++    const xv_u8 m0 = vec_mergeh(row[0], row[4]), m1 = vec_mergeh(row[1], row[5]);
++    const xv_u8 m2 = vec_mergeh(row[2], row[6]), m3 = vec_mergeh(row[3], row[7]);
++    const xv_u8 n0 = vec_mergeh(m0, m2), n1 = vec_mergel(m0, m2), n2 = vec_mergeh(m1, m3), n3 = vec_mergel(m1, m3);
++    o[0] = vec_mergeh(n0, n2);
++    o[1] = vec_mergel(n0, n2);
++    o[2] = vec_mergeh(n1, n3);
++    o[3] = vec_mergel(n1, n3);
++}
++
++/* ---- a macroblock's luma ---- */
++
++/* A macroblock's four limits of an edge (bytes 4e to 4e+3 of tc), each over four pixels. */
++XV_INLINE xv_s8 xd_edge_tc(xv_s8 tc, int e)
++{
++    static const xv_u8 spread[4] = {
++        { 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3 },
++        { 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7 },
++        { 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 11 },
++        { 12, 12, 12, 12, 13, 13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 15 },
++    };
++    return vec_perm(tc, tc, spread[e]);
++}
++
++/* Vertical edges of the 16x16 block at pix (16-aligned, as is stride).
++ * e0, the macroblock's left edge: 0 left alone, 1 the normal filter, 2 the strong one.
++ * inner, the edges inside: 0 none, 1 the middle one (an 8x8 transform), 2 all three.
++ * alpha0/beta0 are the left edge's thresholds, alphaI/betaI the inner edges'; tc holds sixteen limits, an edge's four
++ * (top to bottom) after another's. */
++XV_INLINE void xd_luma_v_work(uint8_t *pix, ptrdiff_t stride, xv_u8 alpha0, xv_u8 beta0, xv_u8 alphaI, xv_u8 betaI,
++                              xv_s8 tc, const int e0, const int inner)
++{
++    int i;
++    if (!inner) {
++        /* The left edge alone: eight columns, four each side of it. */
++        xv_u8 w[16], col[8], g[8];
++        XD_UNROLL
++        for (i = 0; i < 16; i++)
++            w[i] = vec_sld(vec_ld(i * stride, pix - 16), vec_ld(i * stride, pix), 12);
++        xd_first8_columns(w, col);
++        if (e0 == 2)
++            xd_luma_strong(col[0], &col[1], &col[2], &col[3], &col[4], &col[5], &col[6], col[7], alpha0, beta0);
++        else
++            xd_luma_normal(col[1], &col[2], &col[3], &col[4], &col[5], col[6], alpha0, beta0, xd_edge_tc(tc, 0));
++        xd_8_columns_to_rows(col, g);
++        /* A row's eight bytes as two words: stvewx takes the word its address selects, the last of a vector at
++         * pix - 4 and the first at pix. */
++        XD_UNROLL
++        for (i = 0; i < 8; i++) {
++            const xv_u32 even = (xv_u32)vec_sld(g[i], g[i], 4), odd = (xv_u32)vec_sld(g[i], g[i], 12);
++            uint8_t *const row = pix + 2 * i * stride;
++            vec_ste(even, -4, (unsigned int *)row);
++            vec_ste(even, 0, (unsigned int *)row);
++            vec_ste(odd, -4, (unsigned int *)(row + stride));
++            vec_ste(odd, 0, (unsigned int *)(row + stride));
++        }
++    } else {
++        xv_u8 x[16], left[4];
++        if (e0) {
++            xv_u8 l[16];
++            XD_UNROLL
++            for (i = 0; i < 16; i++)
++                l[i] = vec_ld(i * stride, pix - 16);
++            xd_last4_columns(l, left);
++        }
++        XD_UNROLL
++        for (i = 0; i < 16; i++)
++            x[i] = vec_ld(i * stride, pix);
++        xd_transpose16(x);
++        if (e0 == 2)
++            xd_luma_strong(left[0], &left[1], &left[2], &left[3], &x[0], &x[1], &x[2], x[3], alpha0, beta0);
++        else if (e0)
++            xd_luma_normal(left[1], &left[2], &left[3], &x[0], &x[1], x[2], alpha0, beta0, xd_edge_tc(tc, 0));
++        if (e0) {
++            /* The neighbour's columns go back now: fewer vectors to hold through the edges inside. */
++            xv_u8 g[4];
++            xd_4_columns_to_rows(left, g);
++            XD_UNROLL
++            for (i = 0; i < 4; i++) {
++                uint8_t *const row = pix + 4 * i * stride;
++                vec_ste((xv_u32)vec_sld(g[i], g[i], 4), -4, (unsigned int *)row);
++                vec_ste((xv_u32)vec_sld(g[i], g[i], 8), -4, (unsigned int *)(row + stride));
++                vec_ste((xv_u32)vec_sld(g[i], g[i], 12), -4, (unsigned int *)(row + 2 * stride));
++                vec_ste((xv_u32)g[i], -4, (unsigned int *)(row + 3 * stride));
++            }
++        }
++        if (inner == 2)
++            xd_luma_normal(x[1], &x[2], &x[3], &x[4], &x[5], x[6], alphaI, betaI, xd_edge_tc(tc, 1));
++        xd_luma_normal(x[5], &x[6], &x[7], &x[8], &x[9], x[10], alphaI, betaI, xd_edge_tc(tc, 2));
++        if (inner == 2)
++            xd_luma_normal(x[9], &x[10], &x[11], &x[12], &x[13], x[14], alphaI, betaI, xd_edge_tc(tc, 3));
++        xd_transpose16(x);
++        XD_UNROLL
++        for (i = 0; i < 16; i++)
++            vec_st(x[i], i * stride, pix);
++    }
++}
++
++/* Horizontal edges of the 16x16 block at pix: as xd_luma_v_work, e0 the macroblock's top edge, tc an edge's four
++ * limits left to right. */
++XV_INLINE void xd_luma_h_work(uint8_t *pix, ptrdiff_t stride, xv_u8 alpha0, xv_u8 beta0, xv_u8 alphaI, xv_u8 betaI,
++                              xv_s8 tc, const int e0, const int inner)
++{
++    /* Rows are read as an edge comes to need them and written once no later edge changes them, so that few are
++     * held at a time. */
++    xv_u8 r[16];
++    int have = 0, i;
++#define XD_ROWS_TO(n) \
++    XD_UNROLL \
++    for (; have < (n); have++) \
++        r[have] = vec_ld(have * stride, pix)
++    if (e0) {
++        xv_u8 t1 = vec_ld(-3 * stride, pix), t2 = vec_ld(-2 * stride, pix), t3 = vec_ld(-stride, pix);
++        XD_ROWS_TO(e0 == 2 ? 4 : 3);
++        if (e0 == 2) {
++            xd_luma_strong(vec_ld(-4 * stride, pix), &t1, &t2, &t3, &r[0], &r[1], &r[2], r[3], alpha0, beta0);
++            vec_st(t1, -3 * stride, pix);
++        } else {
++            xd_luma_normal(t1, &t2, &t3, &r[0], &r[1], r[2], alpha0, beta0, xd_edge_tc(tc, 0));
++        }
++        vec_st(t2, -2 * stride, pix);
++        vec_st(t3, -stride, pix);
++        vec_st(r[0], 0, pix);
++        vec_st(r[1], stride, pix);
++        if (e0 == 2 && inner != 2)
++            vec_st(r[2], 2 * stride, pix);
++    }
++    if (inner == 2) {
++        if (!e0)
++            have = 1;
++        XD_ROWS_TO(7);
++        xd_luma_normal(r[1], &r[2], &r[3], &r[4], &r[5], r[6], alphaI, betaI, xd_edge_tc(tc, 1));
++        XD_UNROLL
++        for (i = 2; i < 6; i++)
++            vec_st(r[i], i * stride, pix);
++    }
++    if (inner) {
++        if (have < 5)
++            have = 5;
++        XD_ROWS_TO(11);
++        xd_luma_normal(r[5], &r[6], &r[7], &r[8], &r[9], r[10], alphaI, betaI, xd_edge_tc(tc, 2));
++        XD_UNROLL
++        for (i = 6; i < 10; i++)
++            vec_st(r[i], i * stride, pix);
++    }
++    if (inner == 2) {
++        XD_ROWS_TO(15);
++        xd_luma_normal(r[9], &r[10], &r[11], &r[12], &r[13], r[14], alphaI, betaI, xd_edge_tc(tc, 3));
++        XD_UNROLL
++        for (i = 10; i < 14; i++)
++            vec_st(r[i], i * stride, pix);
++    }
++#undef XD_ROWS_TO
++}
++
++/* ---- a macroblock's chroma, both planes ---- */
++
++/* Vertical edges of the 8x8 blocks at cb and cr (8-aligned at the same offset in their planes' rows; stride
++ * 16-aligned): the left edge (e0: 0 left alone, 1 normal, 2 intra) and the middle one (inner 0 or 1, normal).
++ * alpha0, beta0 and tc0 are the left edge's, sixteen lanes: Cb's eight rows, then Cr's; alphaI, betaI and tcI the
++ * middle edge's. tc is 0 where a pixel is left alone.
++ * A row's changed pixels go back a byte at a time (stvebx takes the byte its address selects: each row's { q0, p0 }
++ * is repeated across a vector, so p0 lands at the odd address left of the edge and q0 at the even one right of it):
++ * no other byte of the planes is written, another slice's thread may own them. */
++XV_INLINE void xd_chroma_v_work(uint8_t *cb, uint8_t *cr, ptrdiff_t stride, xv_u8 alpha0, xv_u8 beta0, xv_u8 tc0,
++                                xv_u8 alphaI, xv_u8 betaI, xv_u8 tcI, const int e0, const int inner)
++{
++    static const xv_u8 firsts = { 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23 };
++    static const xv_u8 lasts = { 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31 };
++    /* The columns read: two left of the left edge to two right of it, and the same about the middle edge. */
++    const int from = e0 ? -2 : 2, last = e0 && inner ? 7 : 3;
++    const xv_u8 shift = vec_lvsl(from, cb);
++    xv_u8 rb[8], rr[8], kb[4], kr[4];
++    xv_u8 p1, p0, q0, q1;
++    int i;
++    XD_UNROLL
++    for (i = 0; i < 8; i++) {
++        rb[i] = vec_perm(vec_ld(from, cb + i * stride), vec_ld(from + last, cb + i * stride), shift);
++        rr[i] = vec_perm(vec_ld(from, cr + i * stride), vec_ld(from + last, cr + i * stride), shift);
++    }
++    if (e0 && inner) {
++        xd_8x8_columns(rb, kb);
++        xd_8x8_columns(rr, kr);
++    } else {
++        /* Four columns a plane: Cb's four bytes of a row, then Cr's, and the eight columns come out as Cb's four,
++         * then Cr's. */
++        xv_u8 both[8], o[4];
++        XD_UNROLL
++        for (i = 0; i < 8; i++)
++            both[i] = (xv_u8)vec_mergeh((xv_u32)rb[i], (xv_u32)rr[i]);
++        xd_8x8_columns(both, o);
++        kb[0] = o[0];
++        kb[1] = o[1];
++        kr[0] = o[2];
++        kr[1] = o[3];
++        kb[2] = kb[3] = kr[2] = kr[3] = o[0];   /* not used */
++    }
++#define XD_CHROMA_V_EDGE(k, alpha, beta, tc, intra, at) { \
++        p1 = vec_perm(kb[k], kr[k], firsts); \
++        p0 = vec_perm(kb[k], kr[k], lasts); \
++        q0 = vec_perm(kb[k + 1], kr[k + 1], firsts); \
++        q1 = vec_perm(kb[k + 1], kr[k + 1], lasts); \
++        xd_chroma_edge(p1, &p0, &q0, q1, alpha, beta, tc, intra); \
++        { \
++            const xv_u16 pairs_b = (xv_u16)vec_mergeh(q0, p0), pairs_r = (xv_u16)vec_mergel(q0, p0); \
++            XD_CHROMA_V_ROW(0, at) XD_CHROMA_V_ROW(1, at) XD_CHROMA_V_ROW(2, at) XD_CHROMA_V_ROW(3, at) \
++            XD_CHROMA_V_ROW(4, at) XD_CHROMA_V_ROW(5, at) XD_CHROMA_V_ROW(6, at) XD_CHROMA_V_ROW(7, at) \
++        } \
++    }
++#define XD_CHROMA_V_ROW(n, at) { \
++        xv_u16 b, r; \
++        XV_SPLAT_H(b, pairs_b, n); \
++        XV_SPLAT_H(r, pairs_r, n); \
++        vec_ste((xv_u8)b, (at) - 1, cb + n * stride); \
++        vec_ste((xv_u8)b, (at), cb + n * stride); \
++        vec_ste((xv_u8)r, (at) - 1, cr + n * stride); \
++        vec_ste((xv_u8)r, (at), cr + n * stride); \
++    }
++    if (e0)
++        XD_CHROMA_V_EDGE(0, alpha0, beta0, tc0, e0 == 2, 0)
++    if (inner) {
++        if (e0)
++            XD_CHROMA_V_EDGE(2, alphaI, betaI, tcI, 0, 4)
++        else
++            XD_CHROMA_V_EDGE(0, alphaI, betaI, tcI, 0, 4)
++    }
++#undef XD_CHROMA_V_EDGE
++#undef XD_CHROMA_V_ROW
++}
++
++/* Horizontal edges of the same blocks: the top edge and the middle one; the lanes are Cb's eight columns, then
++ * Cr's. Each changed row's eight bytes go back as two words. */
++XV_INLINE void xd_chroma_h_work(uint8_t *cb, uint8_t *cr, ptrdiff_t stride, xv_u8 alpha0, xv_u8 beta0, xv_u8 tc0,
++                                xv_u8 alphaI, xv_u8 betaI, xv_u8 tcI, const int e0, const int inner)
++{
++    /* A row of each plane is loaded as the 16-byte block holding it: its eight pixels are that block's first half
++     * or its second. */
++    static const xv_u8 join[2] = {
++        { 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23 },
++        { 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31 },
++    };
++    const int second = ((uintptr_t)cb >> 3) & 1;
++    const xv_u8 pick = join[second];
++    /* x holds Cb's pixels first and y Cr's first: stvewx takes the words its address selects, so the plane whose
++     * pixels are a block's first half is stored from the vector that has them first. */
++    uint8_t *const px = second ? cr : cb, *const py = second ? cb : cr;
++    xv_u8 p1, p0, q0, q1;
++#define XD_ROW(n) vec_perm(vec_ld((n) * stride, cb), vec_ld((n) * stride, cr), pick)
++#define XD_PUT(v, n) { \
++        const xv_u32 x = (xv_u32)(v), y = (xv_u32)vec_sld(v, v, 8); \
++        vec_ste(x, 0, (unsigned int *)(px + (n) * stride)); \
++        vec_ste(x, 4, (unsigned int *)(px + (n) * stride)); \
++        vec_ste(y, 0, (unsigned int *)(py + (n) * stride)); \
++        vec_ste(y, 4, (unsigned int *)(py + (n) * stride)); \
++    }
++    if (e0) {
++        p1 = XD_ROW(-2);
++        p0 = XD_ROW(-1);
++        q0 = XD_ROW(0);
++        q1 = XD_ROW(1);
++        xd_chroma_edge(p1, &p0, &q0, q1, alpha0, beta0, tc0, e0 == 2);
++        XD_PUT(p0, -1)
++        XD_PUT(q0, 0)
++    }
++    if (inner) {
++        p1 = XD_ROW(2);
++        p0 = XD_ROW(3);
++        q0 = XD_ROW(4);
++        q1 = XD_ROW(5);
++        xd_chroma_edge(p1, &p0, &q0, q1, alphaI, betaI, tcI, 0);
++        XD_PUT(p0, 3)
++        XD_PUT(q0, 4)
++    }
++#undef XD_ROW
++#undef XD_PUT
++}
++
++#endif /* AVCODEC_PPC_H264_XENON_DEBLOCK_H */
 diff --git a/libavcodec/ppc/h264_xenon_vmx.h b/libavcodec/ppc/h264_xenon_vmx.h
 new file mode 100644
-index 0000000..ebd779d
+index 0000000..380d2a7
 --- /dev/null
 +++ b/libavcodec/ppc/h264_xenon_vmx.h
-@@ -0,0 +1,335 @@
+@@ -0,0 +1,405 @@
 +/* H.264 chroma prediction and chroma deblocking for Xenon's VMX128 (Xbox 360), without vector integer multiplies.
 + * Part of FFmpeg, under its license (LGPL 2.1 or later, COPYING.LGPLv2.1); patches/ffmpeg-xenon-vmx128.patch.
 + * Self-contained (altivec.h only): dev/vmx_test checks each function against FFmpeg's C code under QEMU. */
@@ -1046,6 +2933,14 @@ index 0000000..ebd779d
 +
 +#define XV_INLINE static inline __attribute__((always_inline))
 +
++/* in's 16-bit lane n (a literal) in every lane of out. Written as the instruction: vec_splat of any lane but the
++ * first comes out of this compiler (GCC 15, AltiVec without VSX) as a store of the vector, a scalar load of the
++ * lane, a store of that and a vector load of it, which on Xenon is two waits for a store, some 100 cycles. */
++#define XV_SPLAT_H(out, in, n) __asm__("vsplth %0,%1," #n : "=v"(out) : "v"(in))
++/* The same for a byte and for a 32-bit lane. */
++#define XV_SPLAT_B(out, in, n) __asm__("vspltb %0,%1," #n : "=v"(out) : "v"(in))
++#define XV_SPLAT_W(out, in, n) __asm__("vspltw %0,%1," #n : "=v"(out) : "v"(in))
++
 +/* 16 bytes from src, of which bytes 0 to last are needed: never touches a 16-byte block past the one holding
 + * src[last], so it reads no further into memory than the C code does. */
 +XV_INLINE xv_u8 xv_load(const uint8_t *src, int last)
@@ -1060,9 +2955,17 @@ index 0000000..ebd779d
 +
 +XV_INLINE XvWeight xv_weight(int w)
 +{
-+    const xv_s16 on = vec_splat_s16(-1), off = vec_splat_s16(0);
-+    const XvWeight r = { w & 1 ? on : off, w & 2 ? on : off, w & 4 ? on : off };
-+    return r;
++    /* From a table: made with "w & 1 ? on : off", each mask is a branch on a bit of the motion vector's fraction,
++     * which the CPU guesses wrong half the time (six such a chroma block, some 24 cycles a wrong guess). */
++#define XV_ON { -1, -1, -1, -1, -1, -1, -1, -1 }
++#define XV_OFF { 0, 0, 0, 0, 0, 0, 0, 0 }
++    static const XvWeight masks[8] = {
++        { XV_OFF, XV_OFF, XV_OFF }, { XV_ON, XV_OFF, XV_OFF }, { XV_OFF, XV_ON, XV_OFF }, { XV_ON, XV_ON, XV_OFF },
++        { XV_OFF, XV_OFF, XV_ON },  { XV_ON, XV_OFF, XV_ON },  { XV_OFF, XV_ON, XV_ON },  { XV_ON, XV_ON, XV_ON },
++    };
++#undef XV_ON
++#undef XV_OFF
++    return masks[w & 7];
 +}
 +
 +/* (8 - w) * a + w * b, as 8a + w(b - a). */
@@ -1231,6 +3134,59 @@ index 0000000..ebd779d
 +    }
 +}
 +
++/* The same for 4- and 2-wide blocks (put only: what P frames use): chroma of 8x8 and of 4x4 partitions, which a
++ * phone's stream is full of. Each lane as in xv_h264_chroma_mc8; a row stored as one word or one halfword, its bytes
++ * repeated across the vector so the store lands wherever the row starts (dst w-aligned). */
++XV_INLINE void xv_store_small(uint8_t *dst, xv_u8 r, int w)
++{
++    if (w == 4) {
++        const xv_u8 dup = (const xv_u8){ 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3 };
++        vec_ste((xv_u32)vec_perm(r, r, dup), 0, (unsigned int *)dst);
++    } else {
++        const xv_u8 dup = (const xv_u8){ 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1 };
++        vec_ste((xv_u16)vec_perm(r, r, dup), 0, (unsigned short *)dst);
++    }
++}
++
++XV_INLINE void xv_h264_chroma_put_small(uint8_t *dst, const uint8_t *src, ptrdiff_t stride, int h, int x, int y,
++                                        int w)
++{
++    const xv_u16 three = vec_splat_u16(3), four = vec_splat_u16(4), six = vec_splat_u16(6);
++    const xv_u16 thirty_two = vec_sl(vec_splat_u16(1), vec_splat_u16(5));
++    int i;
++    if (!(x | y)) {
++        for (i = 0; i < h; i++, src += stride, dst += stride)
++            xv_store_small(dst, xv_load(src, w - 1), w);
++    } else if (!y) {
++        const XvWeight wx = xv_weight(x);
++        for (i = 0; i < h; i++, src += stride, dst += stride) {
++            const xv_s16 row = xv_chroma_row(src, w, wx);
++            const xv_s16 r = (xv_s16)vec_sr((xv_u16)vec_add(row, (xv_s16)four), three);
++            xv_store_small(dst, vec_packsu(r, r), w);
++        }
++    } else if (!x) {
++        const XvWeight wy = xv_weight(y);
++        xv_s16 above = xv_widen(xv_load(src, w - 1));
++        for (i = 0; i < h; i++, dst += stride) {
++            src += stride;
++            const xv_s16 below = xv_widen(xv_load(src, w - 1));
++            const xv_s16 r = (xv_s16)vec_sr((xv_u16)vec_add(xv_weigh(above, below, wy), (xv_s16)four), three);
++            xv_store_small(dst, vec_packsu(r, r), w);
++            above = below;
++        }
++    } else {
++        const XvWeight wx = xv_weight(x), wy = xv_weight(y);
++        xv_s16 above = xv_chroma_row(src, w, wx);
++        for (i = 0; i < h; i++, dst += stride) {
++            src += stride;
++            const xv_s16 below = xv_chroma_row(src, w, wx);
++            const xv_s16 r = (xv_s16)vec_sr((xv_u16)vec_add(xv_weigh(above, below, wy), (xv_s16)thirty_two), six);
++            xv_store_small(dst, vec_packsu(r, r), w);
++            above = below;
++        }
++    }
++}
++
 +/* ---- chroma deblocking ---- */
 +
 +/* |a - b| < limit, per byte. */
@@ -1352,9 +3308,10 @@ index 0000000..ebd779d
 +     * q0, and stvebx stores the byte its address selects: p0 at pix - 1 (odd), q0 at pix (even). */
 +    const xv_u16 pairs = (xv_u16)vec_mergeh(q0, p0);
 +#define XV_STORE_ROW(n) { \
-+        const xv_u8 both = (xv_u8)vec_splat(pairs, n); \
-+        vec_ste(both, -1, pix + n * stride); \
-+        vec_ste(both, 0, pix + n * stride); \
++        xv_u16 both; \
++        XV_SPLAT_H(both, pairs, n); \
++        vec_ste((xv_u8)both, -1, pix + n * stride); \
++        vec_ste((xv_u8)both, 0, pix + n * stride); \
 +    }
 +    XV_STORE_ROW(0) XV_STORE_ROW(1) XV_STORE_ROW(2) XV_STORE_ROW(3)
 +    XV_STORE_ROW(4) XV_STORE_ROW(5) XV_STORE_ROW(6) XV_STORE_ROW(7)
@@ -1363,10 +3320,10 @@ index 0000000..ebd779d
 +
 +#endif /* AVCODEC_PPC_H264_XENON_VMX_H */
 diff --git a/libavcodec/ppc/h264chroma_init.c b/libavcodec/ppc/h264chroma_init.c
-index bd0d213..974e772 100644
+index bd0d213..6fc04f8 100644
 --- a/libavcodec/ppc/h264chroma_init.c
 +++ b/libavcodec/ppc/h264chroma_init.c
-@@ -49,8 +49,44 @@
+@@ -49,8 +49,67 @@
  #undef PREFIX_h264_chroma_mc8_num
  #endif /* HAVE_ALTIVEC */
  
@@ -1383,6 +3340,24 @@ index bd0d213..974e772 100644
 +        xenon_put_mc8_c(dst, src, stride, h, x, y);
 +    else
 +        xv_h264_chroma_mc8(dst, src, stride, h, x, y, 0);
++}
++
++static h264_chroma_mc_func xenon_put_mc4_c, xenon_put_mc2_c;
++
++static void put_h264_chroma_mc4_xenon(uint8_t *dst, const uint8_t *src, ptrdiff_t stride, int h, int x, int y)
++{
++    if (((uintptr_t)dst | (uintptr_t)stride) & 3)
++        xenon_put_mc4_c(dst, src, stride, h, x, y);
++    else
++        xv_h264_chroma_put_small(dst, src, stride, h, x, y, 4);
++}
++
++static void put_h264_chroma_mc2_xenon(uint8_t *dst, const uint8_t *src, ptrdiff_t stride, int h, int x, int y)
++{
++    if (((uintptr_t)dst | (uintptr_t)stride) & 1)
++        xenon_put_mc2_c(dst, src, stride, h, x, y);
++    else
++        xv_h264_chroma_put_small(dst, src, stride, h, x, y, 2);
 +}
 +
 +static void avg_h264_chroma_mc8_xenon(uint8_t *dst, const uint8_t *src, ptrdiff_t stride, int h, int x, int y)
@@ -1403,6 +3378,11 @@ index bd0d213..974e772 100644
 +        xenon_avg_mc8_c = c->avg_h264_chroma_pixels_tab[0];
 +        c->put_h264_chroma_pixels_tab[0] = put_h264_chroma_mc8_xenon;
 +        c->avg_h264_chroma_pixels_tab[0] = avg_h264_chroma_mc8_xenon;
++        /* 4- and 2-wide (8x8 and 4x4 partitions' chroma), put only. */
++        xenon_put_mc4_c = c->put_h264_chroma_pixels_tab[1];
++        xenon_put_mc2_c = c->put_h264_chroma_pixels_tab[2];
++        c->put_h264_chroma_pixels_tab[1] = put_h264_chroma_mc4_xenon;
++        c->put_h264_chroma_pixels_tab[2] = put_h264_chroma_mc2_xenon;
 +    }
 +#endif
 +    /* Xenon's VMX128 (Xbox 360) lacks the vector integer multiplies this code uses: keep the C versions. */
@@ -1412,16 +3392,160 @@ index bd0d213..974e772 100644
      const int high_bit_depth = bit_depth > 8;
  
 diff --git a/libavcodec/ppc/h264dsp.c b/libavcodec/ppc/h264dsp.c
-index 0650768..3fbecdb 100644
+index 0650768..94291dc 100644
 --- a/libavcodec/ppc/h264dsp.c
 +++ b/libavcodec/ppc/h264dsp.c
-@@ -783,6 +783,102 @@ static void biweight_h264_pixels ## W ## _altivec(uint8_t *dst, uint8_t *src, pt
+@@ -34,6 +34,8 @@
+ #include "libavcodec/h264dsp.h"
+ 
+ #if HAVE_ALTIVEC
++/* moonlight-xbox360: XV_SPLAT_H and XV_SPLAT_W for the transforms below; the chroma filters further down. */
++#include "h264_xenon_vmx.h"
+ 
+ /****************************************************************************
+  * IDCT transform:
+@@ -80,7 +82,7 @@
+     vdst_ss = (vec_s16) VEC_MERGEH(zero_u8v, vdst);           \
+     va = vec_add(va, vdst_ss);                                \
+     va_u8 = vec_packsu(va, zero_s16v);                        \
+-    va_u32 = vec_splat((vec_u32)va_u8, 0);                  \
++    XV_SPLAT_W(va_u32, (vec_u32)va_u8, 0);                    \
+     vec_ste(va_u32, element, (uint32_t*)dst);
+ 
+ static void h264_idct_add_altivec(uint8_t *dst, int16_t *block, int stride)
+@@ -97,9 +99,12 @@ static void h264_idct_add_altivec(uint8_t *dst, int16_t *block, int stride)
+     int element = ((unsigned long)dst & 0xf) >> 2;
+     LOAD_ZERO;
+ 
+-    block[0] += 32;  /* add 32 as a DC-level for rounding */
++    /* moonlight-xbox360: the rounding 32 is added to the first coefficient in the vector, not in the block
++     * ("block[0] += 32" was a store that the load below then waited for, some 60 cycles on Xenon); and each row of
++     * pixels goes out through one instruction (XV_SPLAT_W), not through the stack. */
++    static const vec_s16 rounding = { 32, 0, 0, 0, 0, 0, 0, 0 };
+ 
+-    vtmp0 = vec_ld(0,block);
++    vtmp0 = vec_add(vec_ld(0,block), rounding);
+     vtmp1 = vec_sld(vtmp0, vtmp0, 8);
+     vtmp2 = vec_ld(16,block);
+     vtmp3 = vec_sld(vtmp2, vtmp2, 8);
+@@ -215,6 +220,22 @@ static void h264_idct_add_altivec(uint8_t *dst, int16_t *block, int stride)
+     dest_unligned_store(dest);\
+ }
+ 
++#if HAVE_BIGENDIAN
++/* moonlight-xbox360: a row of an 8x8 block added to the picture. FFmpeg's way above loads the 16 bytes around the
++ * row twice (they are the same 16 bytes: a block at a multiple of 8 never crosses a multiple of 16), stores them
++ * and loads them again before the store has landed: a wait of some 60 cycles on Xenon for each of the eight rows.
++ * Here the 16 bytes are loaded once, turned so the row comes first, and the row's eight bytes go back as two
++ * words, so the eight bytes beside it (the next block's, perhaps another thread's) aren't written at all. */
++#define XENON_STORE_SUM_CLIP8(dest, idctv) {                                                          \
++    const vec_u8 rowv = vec_ld(0, dest);                                                              \
++    const vec_u8 pixv = vec_perm(rowv, rowv, vec_lvsl(0, dest));                                      \
++    const vec_s16 sumv = vec_adds(vec_sra(idctv, sixv), (vec_s16)vec_mergeh(zero_u8v, pixv));         \
++    const vec_u32 outv = (vec_u32)vec_packsu(sumv, sumv);                                             \
++    vec_ste(outv, 0, (uint32_t *)(dest));                                                             \
++    vec_ste(outv, 4, (uint32_t *)(dest));                                                             \
++}
++#endif
++
+ static void h264_idct8_add_altivec(uint8_t *dst, int16_t *dct, int stride)
+ {
+     vec_s16 s0, s1, s2, s3, s4, s5, s6, s7;
+@@ -231,9 +252,23 @@ static void h264_idct8_add_altivec(uint8_t *dst, int16_t *dct, int stride)
+     const vec_u8 sel = (vec_u8) {0,0,0,0,0,0,0,0,-1,-1,-1,-1,-1,-1,-1,-1};
+     LOAD_ZERO;
+ 
++#if HAVE_BIGENDIAN
++    /* moonlight-xbox360: the rounding added in the vector; adding it in memory first makes the load below wait for
++     * that store. The sum wraps as the 16-bit add in memory did. */
++    static const vec_s16 rounding8 = { 32, 0, 0, 0, 0, 0, 0, 0 };
++    extern int ff_xenon_tune;   /* h264dec.h: 0x8000000 switches this on */
++    const int xenon_rows = (ff_xenon_tune & 0x8000000) && !(((uintptr_t)dst | (unsigned)stride) & 7);
++    if (xenon_rows) {
++        s0 = vec_add(vec_ld(0x00, (int16_t*)dct), rounding8);
++    } else {
++        dct[0] += 32;
++        s0 = vec_ld(0x00, (int16_t*)dct);
++    }
++#else
+     dct[0] += 32; // rounding for the >>6 at the end
+ 
+     s0 = vec_ld(0x00, (int16_t*)dct);
++#endif
+     s1 = vec_ld(0x10, (int16_t*)dct);
+     s2 = vec_ld(0x20, (int16_t*)dct);
+     s3 = vec_ld(0x30, (int16_t*)dct);
+@@ -251,6 +286,19 @@ static void h264_idct8_add_altivec(uint8_t *dst, int16_t *dct, int stride)
+     IDCT8_1D_ALTIVEC(d0,  d1,  d2,  d3,  d4,  d5,  d6, d7,
+                      idct0, idct1, idct2, idct3, idct4, idct5, idct6, idct7);
+ 
++#if HAVE_BIGENDIAN
++    if (xenon_rows) {
++        XENON_STORE_SUM_CLIP8(&dst[0*stride], idct0);
++        XENON_STORE_SUM_CLIP8(&dst[1*stride], idct1);
++        XENON_STORE_SUM_CLIP8(&dst[2*stride], idct2);
++        XENON_STORE_SUM_CLIP8(&dst[3*stride], idct3);
++        XENON_STORE_SUM_CLIP8(&dst[4*stride], idct4);
++        XENON_STORE_SUM_CLIP8(&dst[5*stride], idct5);
++        XENON_STORE_SUM_CLIP8(&dst[6*stride], idct6);
++        XENON_STORE_SUM_CLIP8(&dst[7*stride], idct7);
++        return;
++    }
++#endif
+     ALTIVEC_STORE_SUM_CLIP(&dst[0*stride], idct0, perm_ldv, perm_stv, sel);
+     ALTIVEC_STORE_SUM_CLIP(&dst[1*stride], idct1, perm_ldv, perm_stv, sel);
+     ALTIVEC_STORE_SUM_CLIP(&dst[2*stride], idct2, perm_ldv, perm_stv, sel);
+@@ -270,15 +318,28 @@ static av_always_inline void h264_idct_dc_add_internal(uint8_t *dst, int16_t *bl
+ {
+     vec_s16 dc16;
+     vec_u8 dcplus, dcminus, v0, v1, v2, v3, aligner;
+-    vec_s32 v_dc32;
+     LOAD_ZERO;
+-    DECLARE_ALIGNED(16, int, dc);
+     int i;
++#if HAVE_BIGENDIAN
++    /* moonlight-xbox360: (block[0] + 32) >> 6 worked out in the vector: through an integer register it took a
++     * store and a vector load of it, then the compiler's splat through the stack: three waits for a store on
++     * Xenon. In 16 bits without overflow: (b >> 6) + (((b & 63) + 32) >> 6). block is 16-aligned. */
++    const vec_u16 six = vec_splat_u16(6);
++    const vec_s16 low6 = (vec_s16)vec_sr(vec_splat_u16(-1), vec_splat_u16(10));
++    const vec_s16 thirty_two = vec_sl(vec_splat_s16(1), vec_splat_u16(5));
++    const vec_s16 coefficients = vec_ld(0, block);
++    block[0] = 0;
++    XV_SPLAT_H(dc16, coefficients, 0);
++    dc16 = vec_add(vec_sra(dc16, six), vec_sra(vec_add(vec_and(dc16, low6), thirty_two), six));
++#else
++    vec_s32 v_dc32;
++    DECLARE_ALIGNED(16, int, dc);
+ 
+     dc = (block[0] + 32) >> 6;
+     block[0] = 0;
+     v_dc32 = vec_lde(0, &dc);
+     dc16 = VEC_SPLAT16((vec_s16)v_dc32, 1);
++#endif
+ 
+     if (size == 4)
+         dc16 = VEC_SLD16(dc16, zero_s16v, 8);
+@@ -351,6 +412,13 @@ static void h264_idct_add16intra_altivec(uint8_t *dst, const int *block_offset,
+     }
+ }
+ 
++/* moonlight-xbox360: decbench's "tune idct8" times the transform alone through this. */
++void ff_h264_xenon_idct8_bench(uint8_t *dst, int16_t *dct, int stride);
++void ff_h264_xenon_idct8_bench(uint8_t *dst, int16_t *dct, int stride)
++{
++    h264_idct8_add_altivec(dst, dct, stride);
++}
++
+ static void h264_idct8_add4_altivec(uint8_t *dst, const int *block_offset,
+                                     int16_t *block, int stride,
+                                     const uint8_t nnzc[5 * 8])
+@@ -783,6 +851,101 @@ static void biweight_h264_pixels ## W ## _altivec(uint8_t *dst, uint8_t *src, pt
  
  H264_WEIGHT(16)
  H264_WEIGHT( 8)
 +/* Xenon (Xbox 360): chroma deblocking for 4:2:0, 8-bit (h264_xenon_vmx.h). The C versions take an edge the vector
 + * code can't (pix or stride off its alignment; none in practice). */
-+#include "h264_xenon_vmx.h"
 +
 +extern int ff_xenon_chroma_c;
 +static void (*xenon_v_chroma_c)(uint8_t *pix, ptrdiff_t stride, int alpha, int beta, int8_t *tc0);
@@ -1518,7 +3642,7 @@ index 0650768..3fbecdb 100644
  #endif /* HAVE_ALTIVEC */
  
  av_cold void ff_h264dsp_init_ppc(H264DSPContext *c, const int bit_depth,
-@@ -805,10 +901,24 @@ av_cold void ff_h264dsp_init_ppc(H264DSPContext *c, const int bit_depth,
+@@ -805,10 +968,24 @@ av_cold void ff_h264dsp_init_ppc(H264DSPContext *c, const int bit_depth,
          c->h264_v_loop_filter_luma= h264_v_loop_filter_luma_altivec;
          c->h264_h_loop_filter_luma= h264_h_loop_filter_luma_altivec;
  
@@ -1548,7 +3672,7 @@ index 0650768..3fbecdb 100644
  #endif /* HAVE_ALTIVEC */
  }
 diff --git a/libavcodec/ppc/h264qpel.c b/libavcodec/ppc/h264qpel.c
-index fe896c8..c891ddc 100644
+index fe896c8..acbbc99 100644
 --- a/libavcodec/ppc/h264qpel.c
 +++ b/libavcodec/ppc/h264qpel.c
 @@ -33,6 +33,35 @@
@@ -1587,6 +3711,176 @@ index fe896c8..c891ddc 100644
  #define PUT_OP_U8_ALTIVEC(d, s, dst) d = s
  #define AVG_OP_U8_ALTIVEC(d, s, dst) d = vec_avg(dst, s)
  
+@@ -278,6 +307,148 @@ static inline void avg_pixels16_l2_altivec( uint8_t * dst, const uint8_t * src1,
+ 
+ H264_MC(put_, 16, altivec)
+ H264_MC(avg_, 16, altivec)
++
++#if HAVE_BIGENDIAN
++/* moonlight-xbox360: 8x8 and 4x4 luma in vector code, "put" only (what P frames use; the "avg" tables stay C).
++ * FFmpeg's AltiVec covers 16x16 alone, and a phone's stream is mostly 8x8, 8x4 and 4x8 blocks (an iPhone's,
++ * 2026-11-26: over half the filtered luma pixels were in C). The 16x16 filters' arithmetic on their first lanes, so
++ * the results are the same to the bit. Every row stays in a register from the source to the store: through a
++ * buffer, each half-sample plane cost a load-hit-store a row (some 40 cycles on Xenon) when averaged (a first
++ * version did that: about 1,400 cycles a 4x4 block). A row is stored as words (stvewx) with its bytes repeated
++ * across the vector, so they land wherever the row starts (rows are 8- or 4-aligned). */
++
++/* n rows (8 or 4) of a w-wide (8 or 4) block: the horizontal half-sample filter, the first lanes of each vector. */
++static av_always_inline void xr_h(vec_u8 *out, const uint8_t *src, int stride, int n)
++{
++    LOAD_ZERO;
++    const vec_u16 v5us = vec_splat_u16(5);
++    const vec_s16 v16ss = vec_sl(vec_splat_s16(1), vec_splat_u16(4));
++    const vec_u8 permM2 = vec_lvsl(-2, src), permM1 = vec_lvsl(-1, src), permP0 = vec_lvsl(+0, src),
++                 permP1 = vec_lvsl(+1, src), permP2 = vec_lvsl(+2, src), permP3 = vec_lvsl(+3, src);
++    const int align = ((((unsigned long)src) - 2) % 16);
++    for (int i = 0; i < n; i++, src += stride) {
++        vec_u8 srcM2, srcM1, srcP0, srcP1, srcP2, srcP3;
++        load_alignment(src, align, permM2, permM1, permP0, permP1, permP2, permP3);
++        const vec_s16 sum1 = vec_adds((vec_s16)VEC_MERGEH(zero_u8v, srcP0), (vec_s16)VEC_MERGEH(zero_u8v, srcP1));
++        const vec_s16 sum2 = vec_adds((vec_s16)VEC_MERGEH(zero_u8v, srcM1), (vec_s16)VEC_MERGEH(zero_u8v, srcP2));
++        const vec_s16 sum3 = vec_adds((vec_s16)VEC_MERGEH(zero_u8v, srcM2), (vec_s16)VEC_MERGEH(zero_u8v, srcP3));
++        const vec_s16 sum = vec_sra(vec_sub(vec_add(sum3, xenon_mul20_add(sum1, v16ss)), xenon_mul5(sum2)), v5us);
++        out[i] = vec_packsu(sum, sum);
++    }
++}
++
++/* The vertical half-sample filter. */
++static av_always_inline void xr_v(vec_u8 *out, const uint8_t *src, int stride, int n)
++{
++    LOAD_ZERO;
++    const vec_u8 perm = vec_lvsl(0, src);
++    const vec_u16 v5us = vec_splat_u16(5);
++    const vec_s16 v16ss = vec_sl(vec_splat_s16(1), vec_splat_u16(4));
++    vec_s16 r[13];
++    src -= 2 * stride;
++    for (int i = 0; i < n + 5; i++, src += stride)
++        r[i] = (vec_s16)VEC_MERGEH(zero_u8v, load_with_perm_vec(0, src, perm));
++    for (int i = 0; i < n; i++) {
++        const vec_s16 sum1 = vec_adds(r[i + 2], r[i + 3]), sum2 = vec_adds(r[i + 1], r[i + 4]);
++        const vec_s16 sum3 = vec_adds(r[i], r[i + 5]);
++        const vec_s16 sum = vec_sra(vec_sub(vec_add(sum3, xenon_mul20_add(sum1, v16ss)), xenon_mul5(sum2)), v5us);
++        out[i] = vec_packsu(sum, sum);
++    }
++}
++
++/* The centre half-sample: horizontal without rounding, then vertical in 32 bits. Bytes of each out row in order
++ * (0-7 for w 8, 0-3 for w 4). */
++static av_always_inline void xr_hv(vec_u8 *out, const uint8_t *src, int stride, int n)
++{
++    LOAD_ZERO;
++    const vec_u32 v10ui = vec_splat_u32(10);
++    const vec_s32 v512si = vec_sl(vec_splat_s32(1), vec_splat_u32(9));
++    const vec_u32 v16ui = vec_sl(vec_splat_u32(1), vec_splat_u32(4));
++    const vec_u8 mperm = (const vec_u8){ 0x00, 0x08, 0x01, 0x09, 0x02, 0x0A, 0x03, 0x0B,
++                                         0x04, 0x0C, 0x05, 0x0D, 0x06, 0x0E, 0x07, 0x0F };
++    const vec_u8 permM2 = vec_lvsl(-2, src), permM1 = vec_lvsl(-1, src), permP0 = vec_lvsl(+0, src),
++                 permP1 = vec_lvsl(+1, src), permP2 = vec_lvsl(+2, src), permP3 = vec_lvsl(+3, src);
++    const int align = ((((unsigned long)src) - 2) % 16);
++    vec_s16 t[13];
++    src -= 2 * stride;
++    for (int i = 0; i < n + 5; i++, src += stride) {
++        vec_u8 srcM2, srcM1, srcP0, srcP1, srcP2, srcP3;
++        load_alignment(src, align, permM2, permM1, permP0, permP1, permP2, permP3);
++        const vec_s16 sum1 = vec_adds((vec_s16)VEC_MERGEH(zero_u8v, srcP0), (vec_s16)VEC_MERGEH(zero_u8v, srcP1));
++        const vec_s16 sum2 = vec_adds((vec_s16)VEC_MERGEH(zero_u8v, srcM1), (vec_s16)VEC_MERGEH(zero_u8v, srcP2));
++        const vec_s16 sum3 = vec_adds((vec_s16)VEC_MERGEH(zero_u8v, srcM2), (vec_s16)VEC_MERGEH(zero_u8v, srcP3));
++        t[i] = vec_sub(xenon_mul20_add(sum1, sum3), xenon_mul5(sum2));
++    }
++    for (int i = 0; i < n; i++) {
++        const vec_s16 sum1 = vec_adds(t[i + 2], t[i + 3]), sum2 = vec_adds(t[i + 1], t[i + 4]);
++        const vec_s16 sum3 = vec_adds(t[i], t[i + 5]);
++        const vec_s32 pp1e = vec_add(xenon_mul20_s32(xenon_even_s32(sum1)), v512si);
++        const vec_s32 pp1o = vec_add(xenon_mul20_s32(xenon_odd_s32(sum1)), v512si);
++        const vec_s32 pp2e = xenon_mul5_s32(xenon_even_s32(sum2)), pp2o = xenon_mul5_s32(xenon_odd_s32(sum2));
++        const vec_s32 pp3e = vec_sra((vec_s32)sum3, v16ui), pp3o = xenon_odd_s32(sum3);
++        const vec_s32 se = vec_sra(vec_add(pp1e, vec_sub(pp3e, pp2e)), v10ui);
++        const vec_s32 so = vec_sra(vec_add(pp1o, vec_sub(pp3o, pp2o)), v10ui);
++        const vec_u8 sumv = vec_packsu(vec_packs(se, se), vec_packs(so, so));
++        out[i] = vec_perm(sumv, sumv, mperm);
++    }
++}
++
++static av_always_inline void xr_src(vec_u8 *out, const uint8_t *src, int stride, int n)
++{
++    for (int i = 0; i < n; i++, src += stride)
++        out[i] = unaligned_load(0, src);
++}
++
++static av_always_inline void xr_avg(vec_u8 *a, const vec_u8 *b, int n)
++{
++    for (int i = 0; i < n; i++)
++        a[i] = vec_avg(a[i], b[i]);
++}
++
++/* w (8 or 4) bytes a row, from each row's first bytes. */
++static av_always_inline void xr_store(uint8_t *dst, ptrdiff_t stride, const vec_u8 *rows, int n, int w)
++{
++    const vec_u8 dup8 = (const vec_u8){ 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7 };
++    const vec_u8 dup4 = (const vec_u8){ 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3 };
++    for (int i = 0; i < n; i++, dst += stride) {
++        const vec_u32 v = (vec_u32)vec_perm(rows[i], rows[i], w == 8 ? dup8 : dup4);
++        vec_ste(v, 0, (unsigned int *)dst);
++        if (w == 8)
++            vec_ste(v, 4, (unsigned int *)dst);
++    }
++}
++
++/* Each position as H264_MC above builds it: a half-sample plane, or the rounded average of two. */
++#define XR_POS(S, xy, A, B) \
++static void put_h264_qpel ## S ## _mc ## xy ## _xenon(uint8_t *dst, const uint8_t *src, ptrdiff_t stride) \
++{ \
++    vec_u8 a[S], b[S]; \
++    A; \
++    B; \
++    xr_store(dst, stride, a, S, S); \
++}
++#define XR_ONE (void)b
++#define XR_AVG(S, call) call; xr_avg(a, b, S)
++#define XR_QPEL(S) \
++XR_POS(S, 00, xr_src(a, src, stride, S), XR_ONE) \
++XR_POS(S, 10, xr_h(a, src, stride, S), XR_AVG(S, xr_src(b, src, stride, S))) \
++XR_POS(S, 20, xr_h(a, src, stride, S), XR_ONE) \
++XR_POS(S, 30, xr_h(a, src, stride, S), XR_AVG(S, xr_src(b, src + 1, stride, S))) \
++XR_POS(S, 01, xr_v(a, src, stride, S), XR_AVG(S, xr_src(b, src, stride, S))) \
++XR_POS(S, 02, xr_v(a, src, stride, S), XR_ONE) \
++XR_POS(S, 03, xr_v(a, src, stride, S), XR_AVG(S, xr_src(b, src + stride, stride, S))) \
++XR_POS(S, 11, xr_h(a, src, stride, S), XR_AVG(S, xr_v(b, src, stride, S))) \
++XR_POS(S, 31, xr_h(a, src, stride, S), XR_AVG(S, xr_v(b, src + 1, stride, S))) \
++XR_POS(S, 13, xr_h(a, src + stride, stride, S), XR_AVG(S, xr_v(b, src, stride, S))) \
++XR_POS(S, 33, xr_h(a, src + stride, stride, S), XR_AVG(S, xr_v(b, src + 1, stride, S))) \
++XR_POS(S, 22, xr_hv(a, src, stride, S), XR_ONE) \
++XR_POS(S, 21, xr_h(a, src, stride, S), XR_AVG(S, xr_hv(b, src, stride, S))) \
++XR_POS(S, 23, xr_h(a, src + stride, stride, S), XR_AVG(S, xr_hv(b, src, stride, S))) \
++XR_POS(S, 12, xr_v(a, src, stride, S), XR_AVG(S, xr_hv(b, src, stride, S))) \
++XR_POS(S, 32, xr_v(a, src + 1, stride, S), XR_AVG(S, xr_hv(b, src, stride, S)))
++XR_QPEL(8)
++XR_QPEL(4)
++#endif /* HAVE_BIGENDIAN */
+ #endif /* HAVE_ALTIVEC */
+ 
+ av_cold void ff_h264qpel_init_ppc(H264QpelContext *c, int bit_depth)
+@@ -310,6 +481,20 @@ av_cold void ff_h264qpel_init_ppc(H264QpelContext *c, int bit_depth)
+         dspfunc(put_h264_qpel, 0, 16);
+         dspfunc(avg_h264_qpel, 0, 16);
+ #undef dspfunc
++#if HAVE_BIGENDIAN
++#define XQ8_SET(i, xy) c->put_h264_qpel_pixels_tab[1][i] = put_h264_qpel8_mc ## xy ## _xenon
++        XQ8_SET(0, 00); XQ8_SET(1, 10); XQ8_SET(2, 20); XQ8_SET(3, 30);
++        XQ8_SET(4, 01); XQ8_SET(5, 11); XQ8_SET(6, 21); XQ8_SET(7, 31);
++        XQ8_SET(8, 02); XQ8_SET(9, 12); XQ8_SET(10, 22); XQ8_SET(11, 32);
++        XQ8_SET(12, 03); XQ8_SET(13, 13); XQ8_SET(14, 23); XQ8_SET(15, 33);
++#undef XQ8_SET
++#define XQ4_SET(i, xy) c->put_h264_qpel_pixels_tab[2][i] = put_h264_qpel4_mc ## xy ## _xenon
++        XQ4_SET(0, 00); XQ4_SET(1, 10); XQ4_SET(2, 20); XQ4_SET(3, 30);
++        XQ4_SET(4, 01); XQ4_SET(5, 11); XQ4_SET(6, 21); XQ4_SET(7, 31);
++        XQ4_SET(8, 02); XQ4_SET(9, 12); XQ4_SET(10, 22); XQ4_SET(11, 32);
++        XQ4_SET(12, 03); XQ4_SET(13, 13); XQ4_SET(14, 23); XQ4_SET(15, 33);
++#undef XQ4_SET
++#endif
+     }
+ #endif /* HAVE_ALTIVEC */
+ }
 diff --git a/libavcodec/ppc/h264qpel_template.c b/libavcodec/ppc/h264qpel_template.c
 index 304604c..facbbcc 100644
 --- a/libavcodec/ppc/h264qpel_template.c
@@ -1941,10 +4235,10 @@ index 90f2152..ffa2547 100644
          return;
 diff --git a/libavcodec/ppc/mpeg_xenon_vmx.h b/libavcodec/ppc/mpeg_xenon_vmx.h
 new file mode 100644
-index 0000000..e41dc61
+index 0000000..69b7db5
 --- /dev/null
 +++ b/libavcodec/ppc/mpeg_xenon_vmx.h
-@@ -0,0 +1,543 @@
+@@ -0,0 +1,548 @@
 +/* MPEG-2's residual for Xenon's VMX128 (Xbox 360): the blocks that need no transform.
 + * Part of FFmpeg, under its license (LGPL 2.1 or later, COPYING.LGPLv2.1); patches/ffmpeg-xenon-vmx128.patch. */
 +
@@ -2109,8 +4403,13 @@ index 0000000..e41dc61
 + * would wait about 60 cycles on this CPU. lvsl gives the low four bits of an address as its first byte. */
 +XV_INLINE xv_u8 xv_splat_byte(unsigned n)
 +{
-+    const xv_u8 low = vec_splat(vec_lvsl(0, (const uint8_t *)(uintptr_t)(n & 15)), 0);
-+    const xv_u8 high = vec_splat(vec_lvsl(0, (const uint8_t *)(uintptr_t)(n >> 4)), 0);
++    /* The first byte of each to all sixteen with XV_SPLAT_B: written as vec_splat it came out of the compiler as
++     * the very trip through memory this function is here to avoid, twice over (h264_xenon_vmx.h says how). */
++    const xv_u8 low_first = vec_lvsl(0, (const uint8_t *)(uintptr_t)(n & 15));
++    const xv_u8 high_first = vec_lvsl(0, (const uint8_t *)(uintptr_t)(n >> 4));
++    xv_u8 low, high;
++    XV_SPLAT_B(low, low_first, 0);
++    XV_SPLAT_B(high, high_first, 0);
 +    return vec_add(low, vec_sl(high, vec_splat_u8(4)));
 +}
 +
@@ -2520,6 +4819,135 @@ index a7ab5a6..263ea7a 100644
      do {
          __asm__ volatile ("dcbt 0,%0" : : "r" (p));
          p += stride;
+diff --git a/libavcodec/pthread_frame.c b/libavcodec/pthread_frame.c
+index 1f604b1..6212d1f 100644
+--- a/libavcodec/pthread_frame.c
++++ b/libavcodec/pthread_frame.c
+@@ -241,6 +241,24 @@ static void decoded_frames_free(DecodedFrames *df)
+  * not provide an update_thread_context method, or if the codec returns
+  * before calling it.
+  */
++/* moonlight-xbox360, for decbench: what the workers' time goes on (h264dec.h, XFRAME_*). */
++int ff_xenon_frame_prof;
++uint32_t ff_xenon_frame_prof_ticks[8];
++
++static av_always_inline uint64_t xenon_frame_ticks(void)
++{
++#if ARCH_PPC
++    return __builtin_ppc_get_timebase();
++#else
++    return 0;
++#endif
++}
++
++static av_always_inline void xenon_frame_add(int what, uint64_t ticks)
++{
++    __atomic_fetch_add(&ff_xenon_frame_prof_ticks[what], (uint32_t)((ticks + 128) >> 8), __ATOMIC_RELAXED);
++}
++
+ static attribute_align_arg void *frame_worker_thread(void *arg)
+ {
+     PerThreadContext *p = arg;
+@@ -253,10 +271,14 @@ static attribute_align_arg void *frame_worker_thread(void *arg)
+     while (1) {
+         int ret;
+ 
++        const uint64_t xenon_idle_t0 = ff_xenon_frame_prof ? xenon_frame_ticks() : 0;
+         while (atomic_load(&p->state) == STATE_INPUT_READY && !p->die)
+             pthread_cond_wait(&p->input_cond, &p->mutex);
+ 
+         if (p->die) break;
++        const uint64_t xenon_work_t0 = ff_xenon_frame_prof ? xenon_frame_ticks() : 0;
++        if (ff_xenon_frame_prof)
++            xenon_frame_add(3 /* XFRAME_IDLE */, xenon_work_t0 - xenon_idle_t0);
+ 
+         if (!codec->update_thread_context)
+             ff_thread_finish_setup(avctx);
+@@ -299,6 +321,10 @@ static attribute_align_arg void *frame_worker_thread(void *arg)
+ 
+         if (atomic_load(&p->state) == STATE_SETTING_UP)
+             ff_thread_finish_setup(avctx);
++        if (ff_xenon_frame_prof) {
++            xenon_frame_add(0 /* XFRAME_WORK */, xenon_frame_ticks() - xenon_work_t0);
++            xenon_frame_add(4 /* XFRAME_FRAMES */, 256);
++        }
+ 
+ alloc_fail:
+         if (p->hwaccel_serializing) {
+@@ -658,10 +684,54 @@ void ff_thread_await_progress(const ThreadFrame *f, int n, int field)
+         av_log(f->owner[field], AV_LOG_DEBUG,
+                "thread awaiting %d field %d from %p\n", n, field, progress);
+ 
++    const uint64_t xenon_t0 = ff_xenon_frame_prof ? xenon_frame_ticks() : 0;
+     pthread_mutex_lock(&p->progress_mutex);
+     while (atomic_load_explicit(&progress[field], memory_order_relaxed) < n)
+         pthread_cond_wait(&p->progress_cond, &p->progress_mutex);
+     pthread_mutex_unlock(&p->progress_mutex);
++    if (ff_xenon_frame_prof) {   /* moonlight-xbox360: blocked on the picture this one predicts from */
++        xenon_frame_add(1 /* XFRAME_AWAIT */, xenon_frame_ticks() - xenon_t0);
++        xenon_frame_add(2 /* XFRAME_AWAITS */, 256);
++    }
++}
++
++/* moonlight-xbox360: a picture's progress lock and condition (its owner thread's), for state that changes along with
++ * the progress: h264_slice.c's cross-thread deblocking keeps its own under them, so one wake-up serves both. */
++void ff_xenon_progress_lock(const ThreadFrame *f)
++{
++    PerThreadContext *p = f->owner[0]->internal->thread_ctx;
++    pthread_mutex_lock(&p->progress_mutex);
++}
++
++void ff_xenon_progress_unlock(const ThreadFrame *f)
++{
++    PerThreadContext *p = f->owner[0]->internal->thread_ctx;
++    pthread_mutex_unlock(&p->progress_mutex);
++}
++
++/* With the lock held: until the next broadcast (a progress report's, or ff_xenon_progress_broadcast's). */
++void ff_xenon_progress_wait(const ThreadFrame *f)
++{
++    PerThreadContext *p = f->owner[0]->internal->thread_ctx;
++    pthread_cond_wait(&p->progress_cond, &p->progress_mutex);
++}
++
++void ff_xenon_progress_broadcast(const ThreadFrame *f)
++{
++    PerThreadContext *p = f->owner[0]->internal->thread_ctx;
++    pthread_cond_broadcast(&p->progress_cond);
++}
++
++/* The rows of f ready so far (a frame's, field 0), INT_MAX for a picture nobody reports on. */
++int ff_xenon_progress_get(const ThreadFrame *f)
++{
++    return f->progress ? atomic_load_explicit(&f->progress->progress[0], memory_order_acquire) : INT_MAX;
++}
++
++void ff_xenon_frame_prof_add(int what, uint64_t ticks)
++{
++    if (ff_xenon_frame_prof)
++        xenon_frame_add(what, ticks);
+ }
+ 
+ void ff_thread_finish_setup(AVCodecContext *avctx) {
+diff --git a/libavcodec/threadframe.h b/libavcodec/threadframe.h
+index d5954ad..54066fa 100644
+--- a/libavcodec/threadframe.h
++++ b/libavcodec/threadframe.h
+@@ -84,4 +84,14 @@ int ff_thread_ref_frame(ThreadFrame *dst, const ThreadFrame *src);
+ 
+ int ff_thread_replace_frame(ThreadFrame *dst, const ThreadFrame *src);
+ 
++/* moonlight-xbox360 (pthread_frame.c): a picture's progress lock and condition, its owner thread's, for state that
++ * changes along with the progress (h264_slice.c's cross-thread deblocking); the rows ready so far; and decbench's
++ * count of where the frame threads' time goes (h264dec.h, XFRAME_*). */
++void ff_xenon_progress_lock(const ThreadFrame *f);
++void ff_xenon_progress_unlock(const ThreadFrame *f);
++void ff_xenon_progress_wait(const ThreadFrame *f);
++void ff_xenon_progress_broadcast(const ThreadFrame *f);
++int ff_xenon_progress_get(const ThreadFrame *f);
++void ff_xenon_frame_prof_add(int what, uint64_t ticks);
++
+ #endif
 diff --git a/libavcodec/xenon_mpeg.h b/libavcodec/xenon_mpeg.h
 new file mode 100644
 index 0000000..f5058b1

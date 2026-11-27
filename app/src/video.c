@@ -1,7 +1,9 @@
 #include "video.h"
 
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -29,6 +31,11 @@ enum {
  * 2026-11-23). On core 0 they sit under the threads that must not wait: Moonlight's network threads (+2), the audio
  * feeder (+1) and the main thread (+1, main.c), so they only take what those leave. */
 static const uint32_t worker_hw_threads[] = { 3, 4, 5, 0, 1 };
+/* AirPlay (frame threads): the decode thread only hands frames over and waits, so it goes beside the network
+ * threads (hw 1, at +1 to hand each over at once) and a worker takes each hardware thread: hw 2-5 (cores 1 and 2)
+ * all decoding, and two more on core 0 under the main and network threads. */
+static const uint32_t frame_worker_hw_threads[] = { 2, 3, 4, 5, 0, 1 };
+enum { FRAME_FEEDER_HW_THREAD = 1, FRAME_FEEDER_PRIORITY = 1 };
 static bool fast_decode;
 static bool decode_enabled = true;
 /* With one slice a thread, a frame takes as long as its heaviest slice, and the others' threads wait. With more
@@ -39,6 +46,21 @@ static bool decode_enabled = true;
  * edges between slices go unfiltered (AV_CODEC_FLAG2_FAST), so every slice more is one more such edge. */
 static int slices_per_frame = DEFAULT_SLICES_PER_FRAME;
 static int decode_priority = DEFAULT_DECODE_PRIORITY;
+/* AirPlay: a sender's H.264 comes as one slice a frame, which slice threads can't share out. Frame threads decode
+ * up to six frames at once instead, each on a hardware thread of its own, at the cost of five frames' delay. */
+static bool frame_threads;
+
+void video_set_frame_threads(bool on)
+{
+    frame_threads = on;
+}
+
+static int open_threads;
+
+int video_threads(void)
+{
+    return open_threads;
+}
 
 void video_set_decode_priority(int priority)
 {
@@ -142,6 +164,62 @@ static int moved_decode_thread;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t frame_ready = PTHREAD_COND_INITIALIZER;   /* pending was set */
 static AVFrame *pending;   /* newest decoded frame, handed to the renderer */
+/* AirPlay (frame threads): frames decoded after pending, oldest first, each shown when due
+ * (video_take_paced_frame). Up to BACKLOG_MAX frames wait (the pacing delay's limit at 60 fps); a longer backlog
+ * drops its oldest. */
+enum { BACKLOG_MAX = 32 };   /* the pacing delay's 400 ms at 60 fps would be 24 frames */
+static AVFrame *backlog[BACKLOG_MAX];
+static FrameTimes backlog_times[BACKLOG_MAX];
+static int backlog_count;
+
+/* Frame threads hand a frame out several submissions after its own: its arrival and queueing times are kept here
+ * by its timestamp (AVFrame.pts), for its latency figures. Decoder thread only. */
+enum { UNIT_TIMES = 32 };
+static struct {
+    int64_t pts;
+    uint64_t receive_us, enqueue_us;
+} unit_times[UNIT_TIMES];
+static int unit_times_next;
+
+/* The pacing delay: how late frames come out of the decoder, as the time they were meant shown (AVFrame.pts) to
+ * decoded. Over each second, the lateness 9 frames in 10 stay within, plus a margin: the rarer late ones (a frame
+ * that sat in the decoder while the phone paused sending, a long hiccup) show late, rather than holding every frame
+ * back for them. It rises at once and eases down by PACE_EASE_US a refresh (60 ms a second). */
+/* PACE_MAX_US: frame threads hand a frame out only once the phone has sent five more, so how late frames come
+ * grows as the phone's rate falls: some 85 ms at 60 fps, 170 at 30, 250 at 20. With 150 as the most, below about
+ * 35 fps every frame came past it and showed the moment it was decoded, unevenly (2026-11-26). */
+enum { PACE_MIN_US = 15000, PACE_MAX_US = 400000, PACE_MARGIN_US = 10000, PACE_WINDOW_US = 1000000,
+       PACE_EASE_US = 1000, PACE_SAMPLES = 256 };
+static struct {
+    int32_t late[PACE_SAMPLES];
+    int count;
+    uint64_t window_start;
+    int64_t target;   /* from the last whole window; 0 until one has passed */
+    int64_t delay;
+} pace;
+
+/* DEBUG (airplay.c's apdebug): a fixed pacing delay in place of the adaptive one, the steady-30 fallback off. */
+static int pace_fixed_us;
+
+void video_set_pacing_fixed(int ms)
+{
+    pace_fixed_us = ms * 1000;
+}
+
+/* The steady-30 fallback's state (video_take_paced_frame). */
+enum { CADENCE_LOW = 55, CADENCE_BUSY_MS = 12, CADENCE_IDLE_MS = 8, CADENCE_KEEP = 4 };
+static struct {
+    uint64_t start_us;
+    uint32_t decoded_at_start, refreshes;
+    int low_seconds, high_seconds;
+    bool on;
+} cadence;
+
+static int compare_int32(const void *a, const void *b)
+{
+    const int32_t x = *(const int32_t *)a, y = *(const int32_t *)b;
+    return (x > y) - (x < y);
+}
 static VideoStats stats;
 static FrameTimes pending_times;
 
@@ -373,18 +451,30 @@ static int setup(int video_format, int width, int height, int redraw_rate, void 
         return -1;
     ctx->width = width;
     ctx->height = height;
-    ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
     ctx->flags2 |= AV_CODEC_FLAG2_FAST;
-    ctx->thread_count = DECODE_THREADS;
-    ctx->thread_type = FF_THREAD_SLICE;
-    ctx->slices = slices_per_frame;   /* above the thread count: the threads take slices from a queue */
+    /* Frame threads hold back a frame each but one (6: about 85 ms at 60 fps), so only as many as the picture
+     * needs: a phone's portrait screen (half a million pixels or less) takes 3, a 1280x720 one 4, more 6. */
+    const int pixels = width * height;
+    const int threads = !frame_threads ? DECODE_THREADS : pixels <= 600000 ? 3 : DECODE_THREADS;
+    ctx->thread_count = threads;
+    open_threads = threads;
+    if (frame_threads) {
+        ctx->thread_type = FF_THREAD_FRAME;   /* LOW_DELAY would turn frame threads off */
+    } else {
+        ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
+        ctx->thread_type = FF_THREAD_SLICE;
+        ctx->slices = slices_per_frame;   /* above the thread count: the threads take slices from a queue */
+    }
     ctx->get_buffer2 = get_buffer;
     if (!mpeg2 && fast_decode)   /* MPEG-2 has no deblocking filter to skip */
         ctx->skip_loop_filter = AVDISCARD_ALL;
 
     /* FFmpeg creates its slice workers inside avcodec_open2: place them on the other cores. */
     placement_set_worker_priority(decode_priority);
-    placement_set_workers(worker_hw_threads, sizeof worker_hw_threads / sizeof worker_hw_threads[0]);
+    if (frame_threads)
+        placement_set_workers(frame_worker_hw_threads, threads);
+    else
+        placement_set_workers(worker_hw_threads, sizeof worker_hw_threads / sizeof worker_hw_threads[0]);
     int ret = avcodec_open2(ctx, codec, NULL);
     placement_set_workers(NULL, 0);
     placement_set_worker_priority(0);
@@ -393,6 +483,8 @@ static int setup(int video_format, int width, int height, int redraw_rate, void 
         return -1;
     }
     memset(&stats, 0, sizeof stats);
+    memset(&pace, 0, sizeof pace);
+    memset(&cadence, 0, sizeof cadence);
     stats.cabac = -1;
     stats.mpeg2 = mpeg2;
     stats.stream_kind = STREAM_UNKNOWN;
@@ -410,8 +502,17 @@ static int setup(int video_format, int width, int height, int redraw_rate, void 
     net.budget_ms = redraw_rate > 0 ? 1000.0f / (float)redraw_rate : 0.0f;
     pthread_mutex_unlock(&lock);
     moved_decode_thread = 0;
-    printf("[I] video: %s %dx%d@%d, %d decode threads at priority %d, %d slices asked, deblocking %s%s\n",
-           mpeg2 ? "MPEG-2" : "H.264", width, height, redraw_rate, DECODE_THREADS, decode_priority, slices_per_frame,
+    if (frame_threads) {
+        char hws[32] = "";
+        for (int i = 0; i < threads; i++)
+            snprintf(hws + strlen(hws), sizeof hws - strlen(hws), i ? ",%u" : "%u",
+                     (unsigned)frame_worker_hw_threads[i]);
+        printf("[I] video: frame workers on hw %s at priority %d; the decode thread on hw %d at %d\n", hws,
+               decode_priority, FRAME_FEEDER_HW_THREAD, FRAME_FEEDER_PRIORITY);
+    }
+    printf("[I] video: %s %dx%d@%d, %d decode %s threads at priority %d, %d slices asked, deblocking %s%s\n",
+           mpeg2 ? "MPEG-2" : "H.264", width, height, redraw_rate, threads, frame_threads ? "frame" : "slice",
+           decode_priority, slices_per_frame,
            mpeg2 ? "not in this codec" : fast_decode ? "skipped (Skip deblocking)" : "on",
            decode_enabled ? "" : "; DECODING OFF (network test)");
     return 0;
@@ -421,6 +522,8 @@ static void cleanup(void)
 {
     pthread_mutex_lock(&lock);
     av_frame_free(&pending);
+    while (backlog_count)
+        av_frame_free(&backlog[--backlog_count]);
     pthread_mutex_unlock(&lock);
     av_frame_free(&frame);
     av_packet_free(&packet);
@@ -434,11 +537,12 @@ static void cleanup(void)
 static int submit(PDECODE_UNIT unit)
 {
     if (!moved_decode_thread) {
-        placement_move_self(DECODE_HW_THREAD);
+        const int hw = frame_threads ? FRAME_FEEDER_HW_THREAD : DECODE_HW_THREAD;
+        const int priority = frame_threads ? FRAME_FEEDER_PRIORITY : decode_priority;
+        placement_move_self((uint32_t)hw);
         /* The decode thread was created as a network thread (+2): it must not outrank the system either. */
-        NTSTATUS st = xsdk_thread_set_priority(XSDK_CURRENT_THREAD, decode_priority, NULL);
-        printf("[I] video: decode thread on hw %d at priority %d (0x%08X)\n", DECODE_HW_THREAD, decode_priority,
-               (unsigned)st);
+        NTSTATUS st = xsdk_thread_set_priority(XSDK_CURRENT_THREAD, priority, NULL);
+        printf("[I] video: decode thread on hw %d at priority %d (0x%08X)\n", hw, priority, (unsigned)st);
         moved_decode_thread = 1;
     }
     record_arrival(unit);
@@ -477,6 +581,13 @@ static int submit(PDECODE_UNIT unit)
     }
     packet->data = packet_buffer;
     packet->size = length;
+    packet->pts = frame_threads ? (int64_t)unit->presentationTimeUs : AV_NOPTS_VALUE;   /* pacing: video_take_paced_frame */
+    if (frame_threads) {
+        unit_times[unit_times_next].pts = packet->pts;
+        unit_times[unit_times_next].receive_us = unit->receiveTimeUs;
+        unit_times[unit_times_next].enqueue_us = unit->enqueueTimeUs;
+        unit_times_next = (unit_times_next + 1) % UNIT_TIMES;
+    }
 
     uint64_t start = now_us();
     ff_h264_slice_qp_sum = ff_h264_slice_qp_count = 0;
@@ -493,23 +604,62 @@ static int submit(PDECODE_UNIT unit)
             continue;
         out->quality = !stats.mpeg2 && ff_h264_slice_qp_count
                            ? (ff_h264_slice_qp_sum + ff_h264_slice_qp_count / 2) / ff_h264_slice_qp_count : -1;
-        pthread_mutex_lock(&lock);
-        if (pending) {
-            av_frame_free(&pending);
-            stats.dropped++;
-        }
-        pending = out;
+        /* The unit this frame came from: the one just submitted, or with frame threads, its times by timestamp. */
+        DECODE_UNIT source = *unit;
+        if (frame_threads && out->pts != AV_NOPTS_VALUE)
+            for (int i = 0; i < UNIT_TIMES; i++)
+                if (unit_times[i].pts == out->pts) {
+                    source.receiveTimeUs = unit_times[i].receive_us;
+                    source.enqueueTimeUs = unit_times[i].enqueue_us;
+                    source.frameHostProcessingLatency = 0;
+                    break;
+                }
         const uint64_t decoded_us = LiGetMicroseconds();
-        pending_times = (FrameTimes){
+        const FrameTimes times = {
             .decoded_us = decoded_us,
-            .host_ms = unit->frameHostProcessingLatency ? unit->frameHostProcessingLatency / 10.0f : -1.0f,
-            .receive_ms = (float)(unit->enqueueTimeUs - unit->receiveTimeUs) / 1000.0f,
-            .decode_ms = (float)(decoded_us - unit->enqueueTimeUs) / 1000.0f,
+            .host_ms = source.frameHostProcessingLatency ? source.frameHostProcessingLatency / 10.0f : -1.0f,
+            .receive_ms = (float)(source.enqueueTimeUs - source.receiveTimeUs) / 1000.0f,
+            .decode_ms = (float)(decoded_us - source.enqueueTimeUs) / 1000.0f,
         };
+        pthread_mutex_lock(&lock);
+        if (frame_threads && out->pts != AV_NOPTS_VALUE) {
+            const uint64_t now = LiGetMicroseconds();
+            const int64_t late = (int64_t)(now - (uint64_t)out->pts);
+            if (!pace.window_start)
+                pace.window_start = now;
+            if (now - pace.window_start >= PACE_WINDOW_US && pace.count) {
+                qsort(pace.late, (size_t)pace.count, sizeof pace.late[0], compare_int32);
+                pace.target = pace.late[pace.count * 9 / 10];
+                pace.count = 0;
+                pace.window_start = now;
+            }
+            if (pace.count < PACE_SAMPLES)
+                pace.late[pace.count++] = late > INT32_MAX ? INT32_MAX : late < -INT32_MAX ? -INT32_MAX : (int32_t)late;
+        }
+        if (pending && frame_threads) {
+            if (backlog_count == BACKLOG_MAX) {   /* too far behind: the oldest goes */
+                av_frame_free(&pending);
+                pending = backlog[0];
+                pending_times = backlog_times[0];
+                memmove(backlog, backlog + 1, sizeof backlog[0] * (BACKLOG_MAX - 1));
+                memmove(backlog_times, backlog_times + 1, sizeof backlog_times[0] * (BACKLOG_MAX - 1));
+                backlog_count--;
+                stats.dropped++;
+            }
+            backlog_times[backlog_count] = times;
+            backlog[backlog_count++] = out;
+        } else {
+            if (pending) {
+                av_frame_free(&pending);
+                stats.dropped++;
+            }
+            pending = out;
+            pending_times = times;
+        }
         stats.decoded++;
         pthread_cond_broadcast(&frame_ready);
         pthread_mutex_unlock(&lock);
-        record_latency(unit, decoded_us);
+        record_latency(&source, decoded_us);
         window_frames++;
     }
     window_decode_us += now_us() - start;
@@ -554,13 +704,131 @@ bool video_wait_frame(uint32_t timeout_us)
     return ready;
 }
 
+/* A steady 30 when the decoder can't keep up. A phone's detailed screen comes at 18-24 Mbit/s, more than this
+ * decoder takes at 60 fps at any picture size (it spends the bits on whatever pixels it is given: 720p no better,
+ * 2026-11-26). Frames then come out at 40-55 a second, unevenly, and timing them to the phone's clock only stretched
+ * and squeezed the delay (190 to 400 ms, back and forth): the picture twitched. Below CADENCE_LOW decoded a second
+ * for two seconds, the newest frame is shown every second refresh instead, at no delay; at CADENCE_HIGH or more for
+ * three, timing by the phone's clock again. */
+/* (CADENCE_LOW, CADENCE_HIGH and its state are with the pacing's, above.) */
+
+/* The oldest waiting frame (the next in order), after dropping the oldest beyond CADENCE_KEEP waiting: the frame
+ * threads hand frames over in bursts, and with a few in hand every second refresh has one (taking only the newest
+ * left some with none, 2026-11-26). */
+static AVFrame *take_oldest_locked(FrameTimes *times)
+{
+    while (pending && backlog_count >= CADENCE_KEEP) {
+        av_frame_free(&pending);
+        stats.dropped++;
+        pending = backlog[0];
+        pending_times = backlog_times[0];
+        memmove(backlog, backlog + 1, sizeof backlog[0] * (BACKLOG_MAX - 1));
+        memmove(backlog_times, backlog_times + 1, sizeof backlog_times[0] * (BACKLOG_MAX - 1));
+        backlog_count--;
+    }
+    AVFrame *out = pending;
+    if (times && out)
+        *times = pending_times;
+    pending = NULL;
+    if (backlog_count) {
+        pending = backlog[0];
+        pending_times = backlog_times[0];
+        memmove(backlog, backlog + 1, sizeof backlog[0] * (BACKLOG_MAX - 1));
+        memmove(backlog_times, backlog_times + 1, sizeof backlog_times[0] * (BACKLOG_MAX - 1));
+        backlog_count--;
+    }
+    return out;
+}
+
+struct AVFrame *video_take_paced_frame(uint64_t now_us, FrameTimes *times)
+{
+    pthread_mutex_lock(&lock);
+    if (!cadence.start_us) {
+        cadence.start_us = now_us;
+        cadence.decoded_at_start = stats.decoded;
+    } else if (now_us - cadence.start_us >= 1000000) {
+        /* The decoder is the bottleneck only while it is busy (handing it a frame waits for a free thread): a phone
+         * sending fewer frames, a still screen, leaves it idle and isn't a reason (that once locked the mode on). */
+        const double rate = (double)(stats.decoded - cadence.decoded_at_start) * 1e6 / (double)(now_us - cadence.start_us);
+        const float busy_ms = stats.decode_ms_avg;
+        cadence.low_seconds = rate < CADENCE_LOW && busy_ms > CADENCE_BUSY_MS ? cadence.low_seconds + 1 : 0;
+        cadence.high_seconds = busy_ms < CADENCE_IDLE_MS ? cadence.high_seconds + 1 : 0;
+        if (!cadence.on && cadence.low_seconds >= 2 && !pace_fixed_us) {
+            cadence.on = true;
+            printf("[I] video: decoding %.0f fps, busy %.1f ms a frame: a steady 30 on the TV\n", rate, busy_ms);
+        } else if (cadence.on && cadence.high_seconds >= 3) {
+            cadence.on = false;
+            printf("[I] video: decoder idle again (%.1f ms a frame): frames by the phone's clock\n", busy_ms);
+        }
+        cadence.start_us = now_us;
+        cadence.decoded_at_start = stats.decoded;
+    }
+    cadence.refreshes++;
+    if (cadence.on) {
+        stats.pace_delay_ms = 0;
+        AVFrame *out = (cadence.refreshes & 1) ? NULL : take_oldest_locked(times);
+        pthread_mutex_unlock(&lock);
+        return out;
+    }
+    int64_t target = pace.target + PACE_MARGIN_US;
+    target = target < PACE_MIN_US ? PACE_MIN_US : target > PACE_MAX_US ? PACE_MAX_US : target;
+    if (pace_fixed_us)
+        target = pace.delay = pace_fixed_us;
+    if (!pace.delay || target > pace.delay)
+        pace.delay = target;
+    else if (pace.delay - target > PACE_EASE_US)
+        pace.delay -= PACE_EASE_US;
+    else
+        pace.delay = target;
+    stats.pace_delay_ms = (float)pace.delay / 1000.0f;
+    /* The oldest due frame, one a refresh: a decoder that can't keep up (1080p landscape) hands frames over in
+     * clumps, and showing only each clump's newest would skip the rest. Only when more than PACE_CATCH_UP are due
+     * at once (far behind) do the oldest go. */
+    enum { PACE_CATCH_UP = 6 };   /* a later frame shows less than a skipped one (3 dropped about one a second) */
+    int due = 0;
+    if (pending && (pending->pts == AV_NOPTS_VALUE || (int64_t)(now_us - (uint64_t)pending->pts) >= pace.delay)) {
+        due = 1;
+        for (int i = 0; i < backlog_count; i++)
+            if (backlog[i]->pts == AV_NOPTS_VALUE || (int64_t)(now_us - (uint64_t)backlog[i]->pts) >= pace.delay)
+                due++;
+    }
+    int take = due > PACE_CATCH_UP ? due - PACE_CATCH_UP + 1 : due ? 1 : 0;
+    AVFrame *out = NULL;
+    while (take-- > 0) {
+        if (out) {
+            av_frame_free(&out);
+            stats.dropped++;
+        }
+        out = pending;
+        if (times)
+            *times = pending_times;
+        pending = NULL;
+        if (backlog_count) {
+            pending = backlog[0];
+            pending_times = backlog_times[0];
+            memmove(backlog, backlog + 1, sizeof backlog[0] * (BACKLOG_MAX - 1));
+            memmove(backlog_times, backlog_times + 1, sizeof backlog_times[0] * (BACKLOG_MAX - 1));
+            backlog_count--;
+        }
+    }
+    pthread_mutex_unlock(&lock);
+    return out;
+}
+
 struct AVFrame *video_take_frame(FrameTimes *times)
 {
     pthread_mutex_lock(&lock);
     AVFrame *out = pending;
-    pending = NULL;
     if (times)
         *times = pending_times;
+    pending = NULL;
+    if (backlog_count) {   /* AirPlay: the next waiting frame, for the next refresh */
+        pending = backlog[0];
+        pending_times = backlog_times[0];
+        memmove(backlog, backlog + 1, sizeof backlog[0] * (BACKLOG_MAX - 1));
+        memmove(backlog_times, backlog_times + 1, sizeof backlog_times[0] * (BACKLOG_MAX - 1));
+        backlog_count--;
+    }
     pthread_mutex_unlock(&lock);
     return out;
 }

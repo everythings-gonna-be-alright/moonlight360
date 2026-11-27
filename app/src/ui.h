@@ -31,6 +31,8 @@ void menu_draw_progress_fresh(uint32_t width, uint32_t height, const char *title
                               const char *const *names, int count, int current, const char *detail);
 /* Button hints along the bottom: buttons[i] (see gfx_button) with labels[i]; a NULL label shares the next one's. */
 void ui_draw_hints(const char *buttons, const char *const *labels);
+/* The footer's room between the hints drawn last and the Ukraine badge at its right. */
+void ui_footer_free_span(int32_t *left, int32_t *right);
 /* The stats HUD at the top left, over the video. STATS_COMPACT: one line (health, frame rate, latency, ping, loss).
  * STATS_DETAILED: a headline, then latency, network, CPU and GPU, each a value with a graph of its recent past, and
  * any trouble of the last five seconds. STATS_OFF draws nothing. */
