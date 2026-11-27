@@ -81,15 +81,29 @@ target_compile_definitions(airplay_uxplay PRIVATE AI_ADDRCONFIG=0 UXPLAY_NO_RECV
 target_compile_options(airplay_uxplay PRIVATE -include ${AIRPLAY_SRC}/xenon_net_compat.h)
 
 # --- The title ---------------------------------------------------------------------------------------------------
+# src/ by area; every #include of the app's own headers is written from src/ ("ui/gfx.h").
 add_executable(moonlight360
-  src/main.c src/config.c src/menu.c src/icons.c src/moon.c src/apps.c src/image.c src/coverart.c src/overlay.c src/ui.c src/theme.c src/gfx.c src/perf.c src/session.c src/wol.c src/discover.c src/video.c src/render.c src/audio.c src/input.c src/typetext.c src/uisound.c src/placement.c src/posix_stubs.c src/diag.c src/netfix.c src/logbuf.c src/devreturn.c src/airplay.c src/callcount.c)
+  src/main.c
+  # settings, the log, the meters
+  src/core/config.c src/core/logbuf.c src/core/perf.c src/core/callcount.c src/core/diag.c
+  # the console itself: threads onto hardware threads, the network's quirks, the way back to the dev launcher
+  src/platform/placement.c src/platform/netfix.c src/platform/devreturn.c src/platform/posix_stubs.c
+  # the PC: finding it, waking it, its apps
+  src/host/discover.c src/host/wol.c src/host/apps.c
+  # a stream: the session, picture, sound, controllers
+  src/stream/session.c src/stream/video.c src/stream/render.c src/stream/audio.c src/stream/input.c
+  # menus and the overlay, and what they draw with
+  src/ui/gfx.c src/ui/theme.c src/ui/icons.c src/ui/image.c src/ui/coverart.c src/ui/moon.c src/ui/ui.c
+  src/ui/overlay.c src/ui/menu.c src/ui/typetext.c src/ui/uisound.c
+  # the AirPlay receiver's app side (the protocol library is airplay_uxplay, above)
+  src/airplay/airplay.c)
 set_target_properties(moonlight360 PROPERTIES C_STANDARD 17 C_EXTENSIONS ON)
 target_compile_options(moonlight360 PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter)
 target_include_directories(moonlight360 PRIVATE src "${FFMPEG_PREFIX}/include"
   "${TP}/moonlight-tv/core/moonlight-common-c/src")
 # Every pthread goes through placement.c, which puts it on a hardware thread.
 target_include_directories(moonlight360 PRIVATE "${TP}/stb")
-set_source_files_properties(src/image.c PROPERTIES COMPILE_OPTIONS "-Wno-sign-compare;-Wno-unused-function;-Wno-implicit-fallthrough")
+set_source_files_properties(src/ui/image.c PROPERTIES COMPILE_OPTIONS "-Wno-sign-compare;-Wno-unused-function;-Wno-implicit-fallthrough")
 target_link_options(moonlight360 PRIVATE -Wl,--wrap=pthread_create -Wl,--wrap=setsockopt -Wl,--wrap=recvfrom -Wl,--wrap=connect
   -Wl,--wrap=xsdk_log_write_bytes -Wl,--wrap=poll -Wl,--wrap=sendto -Wl,--wrap=send
   -Wl,--wrap=select -Wl,--wrap=recv)

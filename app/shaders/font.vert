@@ -1,5 +1,5 @@
 #version 450
-// A corner of a glyph's quad (src/gfx.c): its position in pixels from the viewport's top left, its colour and where it
+// A corner of a glyph's quad (src/ui/gfx.c): its position in pixels from the viewport's top left, its colour and where it
 // is in the font's atlas.
 layout(location = 0) in vec2 a_position;
 layout(location = 1) in vec4 a_color;

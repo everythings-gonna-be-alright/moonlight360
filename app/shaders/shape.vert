@@ -1,5 +1,5 @@
 #version 450
-// A corner of a rounded rectangle's quad (src/gfx.c): its position in pixels from the viewport's top left, its colour,
+// A corner of a rounded rectangle's quad (src/ui/gfx.c): its position in pixels from the viewport's top left, its colour,
 // where it sits from the rectangle's centre, and the rectangle's shape.
 layout(location = 0) in vec2 a_position;
 layout(location = 1) in vec4 a_color;

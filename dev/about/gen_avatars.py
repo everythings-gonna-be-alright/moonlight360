@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes app/src/about_images.h: the About page's two round pictures, AVATAR x AVATAR pixels each, RGBA with
+"""Makes app/src/ui/assets/about_images.h: the About page's two round pictures, AVATAR x AVATAR pixels each, RGBA with
 anti-aliased round edges. The creator's is dev/about/creator.jpg (their GitHub picture); Claude's is drawn here, a
 starburst in Claude's coral. Needs Pillow.
 
@@ -10,7 +10,7 @@ import os
 from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(os.path.dirname(os.path.dirname(HERE)), "app", "src", "about_images.h")
+OUT = os.path.join(os.path.dirname(os.path.dirname(HERE)), "app", "src", "ui", "assets", "about_images.h")
 AVATAR = 48
 SS = 8  # drawn this many times bigger, then shrunk: smooth edges
 

@@ -30,7 +30,7 @@ cmake -S /work/app -B /work/build/app -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE=/work/third_party/xsdk/cmake/xsdk.cmake -DXSDK_TOOLCHAIN=/opt/xsdk-gcc \
   -DCMAKE_BUILD_TYPE=Release
 # The build stamp (__DATE__ __TIME__) lives in these two: recompile them every build.
-touch /work/app/src/main.c /work/app/src/menu.c
+touch /work/app/src/main.c /work/app/src/ui/menu.c
 cmake --build /work/build/app --target moonlight360
 ls -la /work/build/app/moonlight360.xex
 # xost can drop a shader body silently, which hangs the GPU (scripts/check_shaders.py).

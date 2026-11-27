@@ -11,20 +11,20 @@
 #include <string.h>
 #include <zlib.h>
 
-#include "apps.h"
-#include "config.h"
-#include "gfx.h"
-#include "menu.h"
-#include "moon.h"
-#include "overlay.h"
-#include "uisound.h"
-#include "discover.h"
-#include "image.h"
-#include "coverart.h"
-#include "logbuf.h"
+#include "host/apps.h"
+#include "core/config.h"
+#include "ui/gfx.h"
+#include "ui/menu.h"
+#include "ui/moon.h"
+#include "ui/overlay.h"
+#include "ui/uisound.h"
+#include "host/discover.h"
+#include "ui/image.h"
+#include "ui/coverart.h"
+#include "core/logbuf.h"
 #include "xsdk/texture.h"
-#include "perf.h"
-#include "ui.h"
+#include "core/perf.h"
+#include "ui/ui.h"
 
 #include "../../third_party/xsdk/src/text_font.h"
 
@@ -263,7 +263,7 @@ void discover_get(int i, char *address, size_t address_size, char *name, size_t 
 }
 void discover_stop(void) {}
 /* AirPlay's receiver, as it shows once it's up (preview_airplay_state for the other states). */
-#include "airplay.h"
+#include "airplay/airplay.h"
 static AirplayState preview_airplay_state = AIRPLAY_READY;
 static const char *preview_airplay_model = "iPhone17,1";
 void airplay_get_view(AirplayView *v)

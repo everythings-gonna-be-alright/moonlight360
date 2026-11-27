@@ -15,7 +15,7 @@
  * and when the network won't come it starts itself over, as a fresh title gets XAM's network again), makes itself
  * DashLaunch's Default (make_default), uploads every *.log beside it (except its own), then shows the server's target.
  * Running the target downloads its files beside it and launches it, passing this .xex's path so the program comes
- * back here when it ends (app/src/devreturn.c).
+ * back here when it ends (app/src/platform/devreturn.c).
  *
  * Auto-run: when the manifest's "run" number differs from the last one run (kept in devlaunch.run beside the .xex),
  * it counts down 3 s (B cancels) and runs the target by itself. The number is saved before launching, so a program

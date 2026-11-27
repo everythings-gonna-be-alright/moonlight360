@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Renders Ubuntu Sans (dev/fonts, Ubuntu Font Licence 1.0) into app/src/font_data.h: anti-aliased glyphs in one atlas,
+"""Renders Ubuntu Sans (dev/fonts, Ubuntu Font Licence 1.0) into app/src/ui/assets/font_data.h: anti-aliased glyphs in one atlas,
 4 bits a texel, for the UI's four text sizes. Characters Ubuntu Sans lacks (the triangles, U+25B2 and the like, and the
 arrow U+2192) come from Inter (SIL Open Font License), at the same weight. Needs Pillow and fontTools:
 python3 -m pip install pillow fonttools.
@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-OUT = os.path.join(ROOT, "app", "src", "font_data.h")
+OUT = os.path.join(ROOT, "app", "src", "ui", "assets", "font_data.h")
 
 ATLAS_W = 1024
 PAD = 1  # empty texels around each glyph, so neighbours never bleed in

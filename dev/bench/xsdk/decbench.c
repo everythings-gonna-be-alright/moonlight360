@@ -15,7 +15,7 @@
 #include <libavcodec/avcodec.h>
 #include <libavutil/adler32.h>
 
-#include "devreturn.h"
+#include "platform/devreturn.h"
 #include "xsdk/gpu.h"
 #include "xsdk/kernel.h"
 #include "xsdk/present.h"
