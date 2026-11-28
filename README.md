@@ -153,11 +153,17 @@ run scripts/build-app.sh      # -> build/app/dist/moonlight360.xex
 Not needed to build or use the app.
 
 - **`devlaunch` + `devserver.py`:** send builds to the console over the network and get the logs back.
+- **`tests/`:** the tests that need no console. `sh tests/run.sh` runs them on a PC, and CI on every pull request.
 - **`bench/`:** `decbench`, the console benchmark behind the table above, and `verbench`, an earlier version's
   decoder against the working tree's on the same clips (`dev/scripts/build-verbench.sh`).
 - **`vmx_test/`:** checks the 360 vector code against FFmpeg's C code under QEMU, with no console.
 - **`menu_preview/`:** renders the menus to PNG on a PC. The screenshots come from it.
 - **`make_clips.sh`, `make_detail_clips.sh`:** make the benchmarks' test clips.
+
+## 🤝 Contributing
+
+Fixes and features are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says what a change needs: the tests passing, a
+test with every fix, and a word on what was run on a console.
 
 ## 🙏 Credits and license
 
