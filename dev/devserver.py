@@ -48,6 +48,13 @@ TARGETS = {
                   # uploaded airplay_record.log. Not a .log, so devlaunch doesn't upload it back.
                   "airplay_record.h264": ROOT / "build/airplay/airplay_record.h264"},
     },
+    # An earlier version's decoder against this one's (dev/scripts/build-verbench.sh): verbench_prev runs first and
+    # starts verbench, which shows both versions' times.
+    "verbench": {
+        "launch": "verbench_prev.xex",
+        "files": {"verbench_prev.xex": ROOT / "build/bench-xsdk/verbench_prev.xex",
+                  "verbench.xex": ROOT / "build/bench-xsdk/verbench.xex"},
+    },
     "moonlight360": {
         "launch": "moonlight360.xex",
         "files": {"moonlight360.xex": ROOT / "build/app/dist/moonlight360.xex"},

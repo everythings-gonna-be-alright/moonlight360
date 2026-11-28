@@ -29,3 +29,6 @@ __pycache__/
 /.vscode/
 /.idea/
 /.claude/settings.local.json
+
+# The checksums make_detail_clips.sh writes with its clips
+/dev/bench/data/*.h
