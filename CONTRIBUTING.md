@@ -21,7 +21,8 @@ The README's *Building* section builds the app in Docker. `dev/` has the tools f
 1. **The tests pass:** `sh tests/run.sh`. It runs on a PC in seconds, with no console and no Docker. A change to the
    decoder also needs `sh tests/decoder.sh`, which runs the console's vector code under QEMU, and a change to
    streaming `sh tests/stream.sh`, which streams from a real Sunshine in Docker to the app's stream code on a PC
-   playing the console (`tests/pc/console.c`). Both need Docker and take minutes. CI runs all three.
+   playing the console (`tests/pc/console.c`). Both need Docker and take minutes. On a pull request CI runs
+   `tests/run.sh` by itself, and the other two once the maintainer approves the run.
 2. **A fix comes with a test that fails without it,** wherever the code can run on a PC. Keep logic apart from the
    console so that it can: `stream/rumble.c` and `core/release.c` take their clock, pad and input as arguments, and
    `stream/input.c` and `core/update.c` only connect them to the console.

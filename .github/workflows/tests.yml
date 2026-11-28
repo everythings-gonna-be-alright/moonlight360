@@ -1,10 +1,23 @@
-# The tests that need no console, on every push and pull request.
+# The tests that need no console.
+#
+# - app: tests/run.sh, seconds long, on every push and pull request by itself.
+# - decoder and stream: tests/decoder.sh and tests/stream.sh, Docker and some 10 to 20 minutes each. They run on a
+#   pull request only once the maintainer approves: each run waits in the "full-tests" environment (Settings,
+#   Environments; its required reviewer is the maintainer) until "Review deployments" on the run's page lets it go.
+#   A new push to the pull request waits for approval again. They can also be started by hand on any branch
+#   (Actions, tests, Run workflow), which waits for the same approval.
 name: tests
 on:
   push:
   pull_request:
+  workflow_dispatch:
+concurrency:   # a new push makes the run of the one before needless
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
 jobs:
-  # tests/run.sh: rumble, the updater (its reading of GitHub, and over HTTPS against a local server), settings, menus.
+  # rumble, the updater (its reading of GitHub, and over HTTPS against a local server), settings, menus.
   app:
     runs-on: ubuntu-latest
     steps:
@@ -14,17 +27,25 @@ jobs:
       - run: cd third_party/mbedtls-xenon && git submodule update --init --depth 1
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq zlib1g-dev libcurl4-openssl-dev
       - run: sh tests/run.sh
-  # tests/decoder.sh: the console's vector code under QEMU, pixel for pixel against FFmpeg's C.
+
+  # The console's vector code under QEMU, pixel for pixel against FFmpeg's C.
   decoder:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    needs: app
+    environment: full-tests
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - run: git submodule update --init --depth 1 third_party/ffmpeg
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg x264
       - run: sh tests/decoder.sh
-  # tests/stream.sh: a real Sunshine in Docker (MPEG-2 and H.264) streaming to the app's stream code on a PC
-  # playing the console.
+
+  # A real Sunshine in Docker (MPEG-2 and H.264) streaming to the app's stream code on a PC playing the console.
   stream:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    needs: app
+    environment: full-tests
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -35,3 +56,8 @@ jobs:
           git -C third_party/mbedtls-xenon submodule update --init --depth 1
           git -C third_party/moonlight-tv submodule update --init --recursive --depth 1 core/moonlight-common-c
       - run: sh tests/stream.sh 15
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stream-logs
+          path: build/tests-linux/host.log
