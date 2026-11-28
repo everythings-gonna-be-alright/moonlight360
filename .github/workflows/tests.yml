@@ -1,14 +1,24 @@
-# The tests that need no console (tests/run.sh), on every push and pull request.
+# The tests that need no console, on every push and pull request.
 name: tests
 on:
   push:
   pull_request:
 jobs:
-  tests:
+  # tests/run.sh: rumble, the updater (its reading of GitHub, and over HTTPS against a local server), settings, menus.
+  app:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The menu tests draw with stb's headers. The other submodules (FFmpeg and the rest) aren't needed here.
-      - run: git submodule update --init --depth 1 third_party/stb
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq zlib1g-dev
+      # stb draws the menus; mbedtls-xenon gives the updater its SHA-256. The other submodules aren't needed here.
+      - run: git submodule update --init --depth 1 third_party/stb third_party/mbedtls-xenon
+      - run: cd third_party/mbedtls-xenon && git submodule update --init --depth 1
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq zlib1g-dev libcurl4-openssl-dev
       - run: sh tests/run.sh
+  # tests/decoder.sh: the console's vector code under QEMU, pixel for pixel against FFmpeg's C.
+  decoder:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: git submodule update --init --depth 1 third_party/ffmpeg
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg x264
+      - run: sh tests/decoder.sh

@@ -19,8 +19,11 @@
 /* Where releases are, and the file in them that is the app. The download must come from this repository's releases
  * over HTTPS, with GitHub's certificate checked against update_roots, and match the size and SHA-256 GitHub gives
  * for the file: anything else is refused, as what comes down will be run. */
-#define RELEASE_URL "https://api.github.com/repos/everythings-gonna-be-alright/moonlight360/releases/latest"
-#define DOWNLOAD_PREFIX "https://github.com/everythings-gonna-be-alright/moonlight360/releases/download/"
+static const char *release_url = "https://api.github.com/repos/everythings-gonna-be-alright/moonlight360/releases/latest";
+static const char *download_prefix = "https://github.com/everythings-gonna-be-alright/moonlight360/releases/download/";
+static const char *roots_pem = update_roots;
+static size_t roots_size = sizeof update_roots - 1;
+
 #define ASSET_NAME "moonlight360.xex"
 #define UPDATE_XEX "moonlight360_update.xex"    /* the downloaded version; it installs itself when started */
 #define UPDATE_PART "moonlight360_update.part"  /* while it comes down */
@@ -32,6 +35,20 @@ static UpdateView view;
 static bool busy;
 static volatile bool cancelled;
 static char test_version[16];
+
+#ifdef UPDATE_TESTING
+/* tests/test_update.c only, never in the console's build: a local server with its own authority in GitHub's place. */
+void update_test_endpoint(const char *release, const char *prefix, const char *roots)
+{
+    release_url = release;
+    download_prefix = prefix;
+    roots_pem = roots;
+    roots_size = strlen(roots);
+    pthread_mutex_lock(&lock);   /* each test looks afresh, an update downloaded before or not */
+    memset(&view, 0, sizeof view);
+    pthread_mutex_unlock(&lock);
+}
+#endif
 static bool test_wrong_roots;
 
 void update_set_test_wrong_roots(bool on)
@@ -114,9 +131,9 @@ static bool fetch(const char *url, Transfer *t, char *error)
         snprintf(error, CURL_ERROR_SIZE, "no HTTP client");
         return false;
     }
-    struct curl_blob roots = { (void *)update_roots, sizeof update_roots - 1, CURL_BLOB_NOCOPY };
+    struct curl_blob roots = { (void *)roots_pem, roots_size, CURL_BLOB_NOCOPY };
     if (test_wrong_roots) {   /* only the last of them, which none of GitHub's hosts chain to */
-        const char *last = update_roots;
+        const char *last = roots_pem;
         for (const char *next; (next = strstr(last + 1, "-----BEGIN CERTIFICATE-----")) != NULL;)
             last = next;
         roots.data = (void *)last;
@@ -174,9 +191,9 @@ static void *worker(void *arg)
     Release release;
     const char *why = "";
     set_state(UPDATE_CHECKING, "", "Looking for a newer version\xE2\x80\xA6");
-    if (!t.json || !fetch(RELEASE_URL, &t, error)) {
+    if (!t.json || !fetch(release_url, &t, error)) {
         fail("Couldn't reach GitHub", t.json ? error : "no memory");
-    } else if (!release_parse(t.json, ASSET_NAME, DOWNLOAD_PREFIX, XEX_MIN, XEX_MAX, &release, &why)) {
+    } else if (!release_parse(t.json, ASSET_NAME, download_prefix, XEX_MIN, XEX_MAX, &release, &why)) {
         printf("[E] update: %s\n", why);
         set_state(UPDATE_FAILED, NULL, "GitHub's answer wasn't a release of this app.");
     } else if (release_version_number(release.version) <= release_version_number(test_version[0] ? test_version : APP_VERSION)) {
