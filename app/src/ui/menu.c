@@ -487,7 +487,7 @@ static void open_keyboard(int item, uint32_t user)
         keyboard_item = item;
     } else {
         printf("[W] menu: keyboard did not open: 0x%08X\n", (unsigned)ret);
-        menu_set_message("The on-screen keyboard did not open; try again.");
+        menu_set_message("The on-screen keyboard did not open. Try again.");
     }
 }
 
@@ -857,8 +857,8 @@ static void draw_notice(uint32_t width, uint32_t height)
         "Moonlight can look on GitHub for a newer version each time it starts and download it. It asks before "
         "restarting into it, and never does so while a stream runs.\n\nIt stays off unless you turn it on, and you "
         "can change it any time in Settings, Advanced.";
-    static const char ready[] = "It is downloaded and checked. Restarting takes a few seconds and installs it; your "
-                                "settings and pairing stay as they are.";
+    static const char ready[] = "It is downloaded and checked. Restarting takes a few seconds and installs it. "
+                                "Your settings and pairing stay as they are.";
     char title[64], wrapped[1024];
     const char *body = notice == NOTICE_OFFER ? offer : ready;
     int lines = 0;
@@ -877,8 +877,8 @@ static void draw_notice(uint32_t width, uint32_t height)
     const int32_t h = PAD + 40 + 28 + body_h + 36 + 44 + PAD - 8, x = ((int32_t)width - W) / 2,
                   y = ((int32_t)height - h) / 2;
     gfx_rect(0.0f, 0.0f, (float)width, (float)height, 0.0f, 0xD0000000);
-    /* The menu's own button hints go: the notice's take their place. */
-    gfx_rect(0.0f, THEME_FOOTER_Y - 14.0f, 1000.0f, 56.0f, 0.0f, 0xFF030304);
+    /* The footer stays lit, as the hints' own backing is: the menu's hints go and the notice's take their place. */
+    gfx_rect(0.0f, THEME_FOOTER_Y - 17.0f, (float)width, (float)height - THEME_FOOTER_Y + 17.0f, 0.0f, THEME_BG);
     gfx_shadow((float)x, (float)y + 10.0f, W, (float)h, 24.0f, 40.0f, 0x90000000);
     gfx_rect((float)x - 1.5f, (float)y - 1.5f, W + 3.0f, (float)h + 3.0f, 25.5f, THEME_BORDER);
     gfx_rect((float)x, (float)y, W, (float)h, 24.0f, THEME_SURFACE);
@@ -1108,7 +1108,7 @@ static void friendly_error(const char *raw, const char **title, const char **adv
         { "Could not start \"", "The PC couldn't start the app",
           "Check the app runs on the PC, and that the PC isn't already streaming to another device." },
         { "Could not connect the stream", "The stream didn't start",
-          "A firewall on the PC may block the stream's ports (UDP 47998-48010). Try again; if it keeps failing, "
+          "A firewall on the PC may block the stream's ports (UDP 47998-48010). Try again. If it keeps failing, "
           "restart Sunshine." },
         { "Connection lost", "The connection dropped",
           "The Wi-Fi may have hiccuped. Try again, or lower the Bitrate (Video tab)." },
@@ -1153,14 +1153,14 @@ static void item_help(int item, const char **help, const char **warning)
         *help = "The PC running Sunshine or Apollo. A searches the network for it, or lets you type its address.";
         break;
     case ITEM_APP:
-        *help = "The app to start on the PC. A picks one from the PC's list; X types a name.";
+        *help = "The app to start on the PC. A picks one from the PC's list, X types a name.";
         break;
     case ITEM_EXIT:
         *help = "Leaves Moonlight. A stream's app keeps running on the PC.";
         break;
     case ITEM_RESOLUTION:
-        *help = "The stream's size. 1080p needs the PC to send CAVLC (in Sunshine, Apollo or Vibeshine: Prefer CAVLC "
-                "over CABAC; the Software encoder's ultrafast preset is CAVLC by itself).";
+        *help = "The stream's size. 1080p needs the PC to send CAVLC: in Sunshine, Apollo or Vibeshine, Prefer CAVLC "
+                "over CABAC. The Software encoder's ultrafast preset is CAVLC by itself.";
         if (config->height > 900 && config->fps > 30 && config->codec != CODEC_MPEG2)   /* MPEG-2 keeps up anyway */
             *warning = LEAN_NOTICE;
         else if (config->height > 900 && !config->fast_decode && config->codec != CODEC_MPEG2)
@@ -1168,13 +1168,13 @@ static void item_help(int item, const char **help, const char **warning)
                        "(the PC's Software encoder, ultrafast preset) doesn't.";
         break;
     case ITEM_FPS:
-        *help = "Frames a second. 60 needs twice the decoding: fine up to 1600x900; at 1080p it needs a lean stream.";
+        *help = "Frames a second. 60 needs twice the decoding: fine up to 1600x900, and at 1080p it needs a lean stream.";
         if (config->height > 900 && config->fps > 30 && config->codec != CODEC_MPEG2)   /* MPEG-2 keeps up anyway */
             *warning = LEAN_NOTICE;
         break;
     case ITEM_BITRATE:
         *help = "Higher looks sharper, and takes the console longer to decode. With a network cable 30 Mbps works at "
-                "1080p and 60 fps; on the console's Wi-Fi keep to 25 or less.";
+                "1080p and 60 fps. On the console's Wi-Fi keep to 25 or less.";
         /* A lean 1080p60 stream decodes in 12.8 ms at 30 Mbps (logs, 2026-11-24) and about 1.25 ms more for every
          * 100 kbit a frame (decbench): near 15 ms at 40 Mbps, past the 16.7 there are at 50. Not yet tried. */
         if (on_wifi && config->bitrate_kbps > WIFI_MAX_BITRATE_KBPS)
@@ -1226,11 +1226,11 @@ static void item_help(int item, const char **help, const char **warning)
         break;
     case ITEM_CODEC:
         *help = "MPEG-2 is the best the console does: far lighter for it to decode than H.264, so 1080p at 60 fps "
-                "keeps up with the best picture. The PC must run a recent Sunshine with mpeg2_mode = 2; any other host "
+                "keeps up with the best picture. The PC must run a recent Sunshine with mpeg2_mode = 2. Any other host "
                 "sends H.264.";
         break;
     case ITEM_DECODE:
-        *help = "Test switch. Off: video is received but never decoded; the picture stays frozen.";
+        *help = "Test switch. Off: video is received but never decoded, and the picture stays frozen.";
         if (!config->decode)
             *warning = "Video decoding is off: turn it back on to play.";
         break;
@@ -1284,7 +1284,7 @@ static void item_help(int item, const char **help, const char **warning)
     case ITEM_AIRPLAY_PICTURE:
         *help = "The screen size phones are offered. 1440 (1440\xC3\x97" "1080): portrait at full height, landscape "
                 "a little narrower so it plays at up to 60 fps. 1920 (1920\xC3\x97" "1080): the sharpest landscape, "
-                "and right for a Mac; slows in fast motion. 720 (1280\xC3\x97" "720): the smoothest.";
+                "and right for a Mac, but it slows in fast motion. 720 (1280\xC3\x97" "720): the smoothest.";
         if (airplay_too_heavy(config))
             *warning = AIRPLAY_HEAVY_NOTICE;
         break;
@@ -1352,7 +1352,7 @@ static void item_help(int item, const char **help, const char **warning)
         break;
     case ITEM_LOOK:
         *help = "How the menus are drawn. Fresh: Play, Settings and About, your covers first. Classic: five tabs and "
-                "the night sky. Settings stay the same; it changes right away.";
+                "the night sky. Settings stay the same, and it changes right away.";
         break;
     default:
         *help = "";

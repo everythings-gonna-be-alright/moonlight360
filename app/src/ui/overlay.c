@@ -391,7 +391,7 @@ static void draw_pc(int32_t left, float y)
         "Full screen on and off, in most games.",
         "Closes the window in front.",
         "Opens the Start menu.",
-        "Shows the desktop; again brings the windows back.",
+        "Shows the desktop. Again brings the windows back.",
         "The controller's Guide button: Steam opens Big Picture on it.",
     };
     static const char *const speed_names[POINTER_SPEEDS] = { "Slow", "Normal", "Fast" };
@@ -505,7 +505,7 @@ static void draw_fresh_pc(uint32_t width, uint32_t height, const char *app)
         "Full screen on and off, in most games.",
         "Closes the window in front.",
         "Opens the Start menu.",
-        "Shows the desktop; again brings the windows back.",
+        "Shows the desktop. Again brings the windows back.",
         "The controller's Guide button: Steam opens Big Picture on it.",
     };
     static const char *const speed_names[POINTER_SPEEDS] = { "Slow", "Normal", "Fast" };

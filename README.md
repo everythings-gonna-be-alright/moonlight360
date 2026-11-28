@@ -19,12 +19,12 @@ open-source [xsdk](https://github.com/xenosworks/xsdk): no Microsoft XDK involve
 - 🏆 **MPEG-2 streaming:** the format the Xbox 360 decodes best. 1080p at 60 fps with the best performance and
   picture. H.264 too.
 - 📺 **True 1080p60** on a 1080p TV, not 720p scaled up.
-- 📱 **AirPlay:** mirror an iPhone, iPad or Mac to the TV.
 - ⚡ **Low latency:** about 40 ms from PC to TV, and an estimate for the settings you pick.
 - 🖱️ **Mouse and keyboard** from the controller, for the PC's desktop and launchers.
 - 🔎 **Finds your PC** on the network, wakes it (Wake-on-LAN), shows game covers and your recent games.
 - 📊 **Stats HUD:** frame rate, latency, packet loss, CPU and GPU load.
 - 🔄 **Updates itself** from GitHub releases, if you turn that on.
+- 📱 **AirPlay:** mirror an iPhone, iPad or Mac to the TV.
 
 Not supported: HEVC, AV1 and HDR. The console is older than all three.
 
@@ -46,19 +46,12 @@ Sunshine, Apollo or Vibeshine on the same network.
 Settings are saved to `moonlight.ini` next to the `.xex`. If something goes wrong, `moonlight360.log` says why.
 
 A new install starts at **MPEG-2 · 1080p · 60 fps · 35 Mbps**, the recommended setting below. It needs a host with
-MPEG-2; with any other, or on Wi-Fi, change *Settings → Quality* as that section says.
-
-### 📱 AirPlay
-
-While the menu is open, the console is an AirPlay receiver: on an iPhone, iPad or Mac open *Screen Mirroring* and
-choose **Moonlight 360**. **B** on the controller stops it. *Settings → AirPlay* turns it off, renames it, and
-sets the screen offered: **1440** (the default: a phone at full height, smooth at 60 fps), **1920** (the sharpest
-landscape, and right for a Mac; pick 30 fps with it) or **720**.
+MPEG-2. With any other host, or on Wi-Fi, change *Settings → Quality* as that section says.
 
 ### 🔄 Updates
 
 *Settings → Advanced → Check for updates* looks for a newer release, downloads it beside the app and restarts into
-it when you choose to. *Automatic updates* looks on every start; it is off unless you turn it on, and the app
+it when you choose to. *Automatic updates* looks on every start. It is off unless you turn it on, and the app
 offers it once. A download is taken only from this repository's releases, over HTTPS with GitHub's certificate
 checked, and only if it matches the release's SHA-256. The console's date has to be right for that check.
 
@@ -96,14 +89,20 @@ Keep the hardware encoder, with *Prefer CAVLC over CABAC* on:
 
 ### Decode time per 1080p frame
 
-60 fps needs under 16.7 ms a frame, 30 fps under 33 ms.
+60 fps needs under 16.7 ms a frame, 30 fps under 33 ms. Measured on the console with a demanding picture: 1080p at
+60 fps, small details in every block, all of it moving. The PC's streams are 30 Mbit/s. Decoded as the app decodes
+a stream, *Skip deblocking* off, and every picture checked against the same decode on a PC.
 
-| Stream | On the PC | *Skip deblocking* | at 30 fps | at 60 fps |
-|---|---|---|---:|---:|
-| 🏆 **MPEG-2** | Sunshine with `mpeg2_mode = 2` | not in this codec | 10 ms | **7 ms** |
-| 🪶 **Lean** | Encoder **Software**, preset **ultrafast** | off | 17 ms | **12 ms** |
-| Hardware encoder | *Prefer CAVLC over CABAC* | on | 20 ms | 15 ms |
-| Hardware encoder | *Prefer CAVLC over CABAC* | off | 30 ms | 23 ms |
+| Stream | On the PC | v0.4.1 | v0.5.0 | Change |
+|---|---|---:|---:|---:|
+| 🏆 **MPEG-2** | Sunshine with `mpeg2_mode = 2` | 9.5 ms | **9.1 ms** | −4% |
+| 🪶 **Lean H.264** | Encoder **Software**, preset **ultrafast** | 12.1 ms | **11.3 ms** | −7% |
+| H.264, CAVLC | Encoder **Software**, preset *superfast*, *Prefer CAVLC over CABAC* | 24.9 ms | 20.4 ms | −18% |
+| H.264, CABAC | Encoder **Software**, preset *superfast* (Sunshine's default) | 34.8 ms | 25.2 ms | −27% |
+| 📱 AirPlay | an iPhone's kind of stream: CABAC, about 17 Mbit/s | no AirPlay | 24.7 ms | |
+
+Only the first two fit 60 fps on a picture this busy. The rest fit 30. A calmer picture decodes faster: a real
+MPEG-2 stream at 35 Mbit/s took about 7.5 ms a frame. The benchmark is `verbench` (see *Developer tools*).
 
 ### Under the hood
 
@@ -112,6 +111,28 @@ Keep the hardware encoder, with *Prefer CAVLC over CABAC* on:
   integer multiplies FFmpeg's own code relies on. MPEG-2's transform is done in vector floats instead, to the same
   pixels.
 - Each frame comes as 24 slices, shared between the threads.
+
+## 📱 AirPlay
+
+With the menu open, the console is an AirPlay receiver. On an iPhone, iPad or Mac open *Screen Mirroring* and
+choose **Moonlight 360**. **B** on the controller stops it.
+
+> [!WARNING]
+> **No 1080p at 60 fps from an iPhone.**
+>
+> An iPhone mirrors a busy 1080p picture at about 18 Mbit/s, in H.264 with CABAC coding, the heaviest kind for the
+> console's CPU. The phone chooses both: the receiver has no setting for either.
+>
+> With today's FFmpeg decoder a frame of a heavy picture, one full of detail and motion, takes about 25 ms, where
+> 60 fps allows 16.7. The picture then stutters and falls behind the phone.
+>
+> A MacBook sends only about 4 Mbit/s in the same 1080p mode, which the console decodes with time to spare.
+
+*Settings → AirPlay* sets the screen the phone is offered, and 60 or 30 fps:
+
+- **1440** (the default): fewer pixels, so 60 fps mostly holds.
+- **1920:** full 1080p. Use it with 30 fps.
+- **720:** the lightest.
 
 ## 🛠️ Building
 
@@ -142,7 +163,9 @@ Not needed to build or use the app.
 
 Built on [moonlight-common-c](https://github.com/moonlight-stream/moonlight-common-c),
 [moonlight-tv](https://github.com/mariotaku/moonlight-tv)'s libgamestream, [xsdk](https://github.com/xenosworks/xsdk),
-FFmpeg, Opus, mbedTLS, curl and expat. [Free60](https://free60.org) documented the hardware.
+FFmpeg, Opus, mbedTLS, curl and expat. AirPlay is [UxPlay](https://github.com/FDH2/UxPlay)'s receiver library, with
+[libplist](https://github.com/libimobiledevice/libplist) and [Monocypher](https://monocypher.org).
+[Free60](https://free60.org) documented the hardware.
 
 GPLv3 (see [LICENSE](LICENSE)); the submodules keep their own licenses. Not affiliated with Microsoft or Moonlight.
 Xbox 360 is a trademark of Microsoft.
