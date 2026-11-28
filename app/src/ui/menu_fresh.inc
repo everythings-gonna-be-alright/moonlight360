@@ -708,7 +708,8 @@ static MenuAction f_update_settings(uint16_t p, uint16_t nav, uint32_t pad)
     if (cursor[tab] != before)
         uisound_play(UISOUND_MOVE);
     if (nav & (INPUT_GAMEPAD_DPAD_LEFT | INPUT_GAMEPAD_DPAD_RIGHT)) {
-        const bool no_value = item == ITEM_HOST || item == ITEM_FORGET || item == ITEM_AIRPLAY_NAME;
+        const bool no_value = item == ITEM_HOST || item == ITEM_FORGET || item == ITEM_AIRPLAY_NAME ||
+                              item == ITEM_UPDATE_CHECK;
         if (no_value && (nav & INPUT_GAMEPAD_DPAD_LEFT)) {   /* nothing to change */
             f_in_rail = true;
             uisound_play(UISOUND_BACK);
@@ -758,12 +759,21 @@ static bool f_toggle_on(int item)
     case ITEM_LOGGING: return config->logging;
     case ITEM_SOUNDS: return config->ui_sounds;
     case ITEM_AUTO_RESUME: return config->auto_resume;
+    case ITEM_AUTO_UPDATE: return config->auto_update;
     case ITEM_RUMBLE: return config->rumble;
     case ITEM_WAKE: return config->wake_on_lan;
     case ITEM_SHOW_RECENT: return config->show_recent;
     case ITEM_AIRPLAY: return config->airplay;
     default: return false;
     }
+}
+
+/* What A does on Check for updates. */
+static const char *f_update_hint(void)
+{
+    UpdateView v;
+    update_get_view(&v);
+    return v.state == UPDATE_READY ? "Restart to install" : "Look now";
 }
 
 /* A row's value as text; *warn when it hurts. */
@@ -828,6 +838,24 @@ static void f_value_text(int item, char *out, size_t size, bool *warn)
         *warn = airplay_too_heavy(config);
         break;
     case ITEM_AIRPLAY_DELAY: snprintf(out, size, "%d ms", config->airplay_delay_ms); break;
+    case ITEM_UPDATE_CHECK: {
+        UpdateView v;
+        update_get_view(&v);
+        if (v.state == UPDATE_CHECKING)
+            snprintf(out, size, "Looking\xE2\x80\xA6");
+        else if (v.state == UPDATE_CURRENT)
+            snprintf(out, size, "Up to date");
+        else if (v.state == UPDATE_DOWNLOADING)
+            snprintf(out, size, "%s: %d%%", v.version, v.percent);
+        else if (v.state == UPDATE_READY)
+            snprintf(out, size, "%s ready", v.version);
+        else if (v.state == UPDATE_FAILED)
+            snprintf(out, size, "Didn't work");
+        else
+            snprintf(out, size, "Version " APP_VERSION);
+        *warn = v.state == UPDATE_FAILED;
+        break;
+    }
     default: out[0] = 0; break;
     }
 }
@@ -967,7 +995,7 @@ static void f_settings(void)
             const bool best = item == ITEM_CODEC && config->codec == CODEC_MPEG2;   /* the console's best: green */
             const uint32_t ink = warn ? THEME_WARN : best ? F_GOOD : on ? F_TEXT : F_TEXT_2;
             int32_t vr = right;
-            if (item == ITEM_HOST || item == ITEM_AIRPLAY_NAME) {
+            if (item == ITEM_HOST || item == ITEM_AIRPLAY_NAME || item == ITEM_UPDATE_CHECK) {
                 gfx_text_right(vr, ty, 1, on ? F_TEXT : F_TEXT_3, "\xE2\x80\xBA");   /* U+203A */
                 vr -= 22;
             } else if (on) {
@@ -976,7 +1004,7 @@ static void f_settings(void)
             }
             gfx_text_right(vr, ty, 1, ink, value);
             const int32_t left = vr - gfx_text_width(value, 1);
-            if (on && item != ITEM_HOST)
+            if (on && item != ITEM_HOST && item != ITEM_UPDATE_CHECK)
                 gfx_text_right(left - 12, ty, 1, F_TEXT_3, ARROW_LEFT);
             if (item == ITEM_THEME)
                 gfx_circle((float)(left - (on ? 44 : 16)), (float)cy, 7.0f, THEME_ACCENT);
@@ -1236,10 +1264,12 @@ static void fresh_draw_menu(uint32_t width, uint32_t height)
         const char *const labels[] = { item == ITEM_FORGET ? "Hold to forget"
                                        : item == ITEM_HOST ? "Choose"
                                        : item == ITEM_AIRPLAY_NAME ? "Rename"
+                                       : item == ITEM_UPDATE_CHECK ? f_update_hint()
                                        : is_toggle(item)   ? "Toggle"
                                                            : "Change",
                                        "Sections", NULL, "Play \xC2\xB7 About" };
-        ui_draw_hints(item == ITEM_HOST || item == ITEM_FORGET || item == ITEM_AIRPLAY_NAME || is_toggle(item) ? "ABLR"
+        ui_draw_hints(item == ITEM_HOST || item == ITEM_FORGET || item == ITEM_AIRPLAY_NAME ||
+                              item == ITEM_UPDATE_CHECK || is_toggle(item) ? "ABLR"
                                                                                                                 : "DBLR",
                       labels);
     }

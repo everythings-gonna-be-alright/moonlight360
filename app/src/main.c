@@ -26,6 +26,8 @@
 #include "core/perf.h"
 #include "core/callcount.h"
 #include "core/config.h"
+#include "core/update.h"
+#include "core/version.h"
 #include "stream/input.h"
 #include "core/logbuf.h"
 #include "ui/menu.h"
@@ -776,7 +778,8 @@ static int run_headless(void)
 
 int main(void)
 {
-    printf("[I] " TITLE " starting (build " __DATE__ " " __TIME__ ")\n");
+    printf("[I] " TITLE " " APP_VERSION " starting (build " __DATE__ " " __TIME__ ")\n");
+    update_install_self();   /* a downloaded update starting: it takes the old .xex's place and starts as that */
     /* Above the decode workers that share core 0 with it (video.c), so drawing and input never wait a turn. */
     xsdk_thread_set_priority(XSDK_CURRENT_THREAD, 1, NULL);
     if (strstr(devreturn_args(), "autotest") && strstr(devreturn_args(), "ui=0"))
@@ -828,6 +831,23 @@ int main(void)
     menu_open(&config, CONFIG_PATH);
     bool in_session = false;          /* a session was started and hasn't come back to the menu yet */
     Autotest autotest = parse_autotest(&config);
+    menu_set_notices(!autotest.on && arg_int(devreturn_args(), "notices", 1));
+    /* TEST, in the dev server's arguments: "updatefrom=0.4.0" compares releases with that version, so a release
+     * that exists counts as newer and its download and checks run (it is never installed); "update=1" looks for an
+     * update on this start whatever the setting says. */
+    const char *update_from = strstr(devreturn_args(), "updatefrom=");
+    if (update_from) {
+        char version[16];
+        snprintf(version, sizeof version, "%.*s", (int)strcspn(update_from + 11, " "), update_from + 11);
+        update_set_test_version(version);
+    }
+    update_set_test_wrong_roots(arg_int(devreturn_args(), "updatewrongroots", 0) != 0);
+    const bool update_on_start = (config.auto_update || arg_int(devreturn_args(), "update", 0)) && !autotest.on;
+    /* TEST: "exitafter=40" leaves the app by itself after that many seconds in the menu, so a run nobody is at
+     * the console for still sends its log back. */
+    const uint64_t exit_after_ms = (uint64_t)arg_int(devreturn_args(), "exitafter", 0) * 1000;
+    const uint64_t started_ms = now_ms();
+    bool update_looked = false, update_chosen = false;
     airplay_set_record(arg_int(devreturn_args(), "aprecord", 0));   /* TEST: decbench's airplay mode */
     airplay_set_debug_buffer(arg_int(devreturn_args(), "apdebug", 0));   /* DEBUG: network apart from decoder */
     /* An automatic test, or "log=1" in the dev server's arguments, logs whatever the setting says. */
@@ -889,6 +909,14 @@ int main(void)
         /* AirPlay: the receiver is up whenever the menu is (the setting on); a phone that mirrors takes the TV. It
          * stops for a Moonlight stream, which should have the network to itself. */
         const bool want_airplay = config.airplay && !in_session && !autotest.on;
+        /* Automatic updates: one look a start, once the menu has been up a few seconds and the network with it.
+         * The setting turned on later looks at once (menu.c). */
+        if (update_on_start && !update_looked && !in_session && now_ms() - started_ms > 3000) {
+            update_looked = true;
+            update_start();
+        }
+        if (exit_after_ms && !in_session && now_ms() - started_ms > exit_after_ms)
+            running = false;
         /* Its settings changed (and no phone is on it): start it again with them. */
         static char airplay_settings[128];
         char now_settings[128];
@@ -1245,6 +1273,7 @@ int main(void)
                        config.height, config.fps, config.bitrate_kbps);
                 uisound_close();   /* the stream's audio takes the console's one audio output */
                 apps_stop_covers();   /* the stream should have the Wi-Fi to itself */
+                update_cancel();
                 discover_stop();
                 if (airplay_on) {
                     airplay_stop();
@@ -1255,6 +1284,10 @@ int main(void)
                 stopping = false;
                 break;
             case MENU_EXIT:
+                running = false;
+                break;
+            case MENU_UPDATE:   /* restart into the downloaded version, once everything here is shut down */
+                update_chosen = true;
                 running = false;
                 break;
             default:
@@ -1278,6 +1311,8 @@ int main(void)
     xsdk_text_close();
     xsdk_gpu_close();
     printf("[I] exit\n");
+    if (update_chosen)
+        update_install();   /* doesn't return if the new version starts */
     devreturn();
     return 0;
 }

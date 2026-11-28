@@ -19,10 +19,12 @@ open-source [xsdk](https://github.com/xenosworks/xsdk): no Microsoft XDK involve
 - 🏆 **MPEG-2 streaming:** the format the Xbox 360 decodes best. 1080p at 60 fps with the best performance and
   picture. H.264 too.
 - 📺 **True 1080p60** on a 1080p TV, not 720p scaled up.
+- 📱 **AirPlay:** mirror an iPhone, iPad or Mac to the TV.
 - ⚡ **Low latency:** about 40 ms from PC to TV, and an estimate for the settings you pick.
 - 🖱️ **Mouse and keyboard** from the controller, for the PC's desktop and launchers.
 - 🔎 **Finds your PC** on the network, wakes it (Wake-on-LAN), shows game covers and your recent games.
 - 📊 **Stats HUD:** frame rate, latency, packet loss, CPU and GPU load.
+- 🔄 **Updates itself** from GitHub releases, if you turn that on.
 
 Not supported: HEVC, AV1 and HDR. The console is older than all three.
 
@@ -42,6 +44,23 @@ Sunshine, Apollo or Vibeshine on the same network.
    *Settings → Controls → Stream menu*).
 
 Settings are saved to `moonlight.ini` next to the `.xex`. If something goes wrong, `moonlight360.log` says why.
+
+A new install starts at **MPEG-2 · 1080p · 60 fps · 35 Mbps**, the recommended setting below. It needs a host with
+MPEG-2; with any other, or on Wi-Fi, change *Settings → Quality* as that section says.
+
+### 📱 AirPlay
+
+While the menu is open, the console is an AirPlay receiver: on an iPhone, iPad or Mac open *Screen Mirroring* and
+choose **Moonlight 360**. **B** on the controller stops it. *Settings → AirPlay* turns it off, renames it, and
+sets the screen offered: **1440** (the default: a phone at full height, smooth at 60 fps), **1920** (the sharpest
+landscape, and right for a Mac; pick 30 fps with it) or **720**.
+
+### 🔄 Updates
+
+*Settings → Advanced → Check for updates* looks for a newer release, downloads it beside the app and restarts into
+it when you choose to. *Automatic updates* looks on every start; it is off unless you turn it on, and the app
+offers it once. A download is taken only from this repository's releases, over HTTPS with GitHub's certificate
+checked, and only if it matches the release's SHA-256. The console's date has to be right for that check.
 
 ## ⚡ Best settings and performance
 
@@ -113,10 +132,11 @@ run scripts/build-app.sh      # -> build/app/dist/moonlight360.xex
 Not needed to build or use the app.
 
 - **`devlaunch` + `devserver.py`:** send builds to the console over the network and get the logs back.
-- **`bench/`:** `decbench`, the console benchmark behind the table above.
+- **`bench/`:** `decbench`, the console benchmark behind the table above, and `verbench`, an earlier version's
+  decoder against the working tree's on the same clips (`dev/scripts/build-verbench.sh`).
 - **`vmx_test/`:** checks the 360 vector code against FFmpeg's C code under QEMU, with no console.
 - **`menu_preview/`:** renders the menus to PNG on a PC. The screenshots come from it.
-- **`make_clips.sh`:** makes the benchmark's test clips.
+- **`make_clips.sh`, `make_detail_clips.sh`:** make the benchmarks' test clips.
 
 ## 🙏 Credits and license
 

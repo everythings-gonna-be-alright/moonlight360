@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.5.0
+
+- **AirPlay:** mirror an iPhone, iPad or Mac to the TV while the menu is open. On the device choose *Screen Mirroring* → *Moonlight 360*. *Settings → AirPlay* has its name, the screen size offered (1440, 1920 or 720), 60 or 30 fps and a sound delay; 1920 at 60 fps warns that a busy picture stutters.
+- **H.264 decodes faster,** to the same picture. On a 1080p60 test stream of small moving details at 30 Mbit/s, a frame takes:
+
+  | Stream | v0.4.1 | v0.5.0 | |
+  |---|---:|---:|---:|
+  | x264 *superfast*, CABAC (Sunshine's default) | 34.8 ms | 25.2 ms | −27% |
+  | x264 *superfast*, *Prefer CAVLC* | 24.9 ms | 20.4 ms | −18% |
+  | x264 *ultrafast* (lean) | 12.1 ms | 11.3 ms | −7% |
+  | MPEG-2 | 9.5 ms | 9.1 ms | −4% |
+
+  Most of it is the deblocking filter, now done a macroblock at a time in vector code, and slices handed to the threads largest first.
+- **New installs start at MPEG-2 · 1080p · 60 fps · 35 Mbps,** the best picture the console keeps up with. It needs Sunshine with `mpeg2_mode = 2`; on the console's Wi-Fi lower the bitrate to 25 Mbps. Settings you already have stay as they are.
+- **Updates from inside the app:** *Settings → Advanced → Check for updates* looks on GitHub for a newer version, downloads it and restarts into it when you say so. *Automatic updates* does the looking on every start; it is off unless you turn it on. The download comes over HTTPS with GitHub's certificate checked, and must match the release's SHA-256.
+- **What's new:** shown once, the first time a new version starts.
+
 ## v0.4.1
 
 - **MPEG-2 decodes about 30% faster,** to the same picture: its block copies and its transform now run in vector code written for the console's processor. A 1080p frame of the heaviest test clip takes 10.0 ms, down from 15.1.

@@ -59,6 +59,12 @@ TARGETS = {
         "launch": "moonlight360.xex",
         "files": {"moonlight360.xex": ROOT / "build/app/dist/moonlight360.xex"},
     },
+    # The app's own update, its last step: this build arrives under the name a downloaded update has, and on start
+    # must put itself in moonlight360.xex's place and start that (app/src/core/update.c).
+    "moonlight360_update": {
+        "launch": "moonlight360_update.xex",
+        "files": {"moonlight360_update.xex": ROOT / "build/app/dist/moonlight360.xex"},
+    },
 }
 
 

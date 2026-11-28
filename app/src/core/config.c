@@ -21,10 +21,13 @@ bool config_load(const char *path, Config *c)
 {
     memset(c, 0, sizeof *c);
     strcpy(c->app, "Desktop");
-    c->width = 1280;
-    c->height = 720;
-    c->fps = 60;   /* 720p60 by default: the console decodes it comfortably */
-    c->bitrate_kbps = 8000;
+    /* A new install's stream: MPEG-2 at 1080p, 60 fps and 35 Mbit/s, the best picture the console keeps up with
+     * (8 to 9 ms a frame of the 16.7 there are; streams of 2026-11-28). A settings file from before this preset
+     * that leaves any of it out meant the older defaults: see below. */
+    c->width = 1920;
+    c->height = 1080;
+    c->fps = 60;
+    c->bitrate_kbps = 35000;
     c->stats_mode = STATS_COMPACT;
     c->decode = true;
     c->draw = true;
@@ -43,12 +46,15 @@ bool config_load(const char *path, Config *c)
     c->decode_priority = 0;
     c->packet_size = 1392;
     c->slices = 24;
-    c->codec = CODEC_H264;
+    c->codec = CODEC_MPEG2;
     c->logging = false;
     c->ui_sounds = true;
     c->theme = 0;
     c->look = LOOK_FRESH;
     c->play_moon = false;
+    c->auto_update = false;
+    c->update_asked = false;
+    c->seen_version[0] = 0;
     c->auto_resume = false;
     c->show_recent = true;
     c->airplay = true;
@@ -73,6 +79,13 @@ bool config_load(const char *path, Config *c)
     FILE *f = fopen(path, "r");
     if (!f)
         return false;
+    /* A file is there: what it leaves out of the stream's settings is as it was when the file was written, 720p
+     * at 8 Mbit/s in H.264 (releases up to 0.4.1 shipped a file without a codec line). The app writes every key
+     * when it saves, so this only meets hand-made files and those older ones. */
+    c->width = 1280;
+    c->height = 720;
+    c->bitrate_kbps = 8000;
+    c->codec = CODEC_H264;
     char line[256];
     while (fgets(line, sizeof line, f)) {
         char *s = trim(line);
@@ -186,6 +199,12 @@ bool config_load(const char *path, Config *c)
         }
         else if (!strcmp(key, "codec"))
             c->codec = !strcmp(value, "mpeg2") ? CODEC_MPEG2 : CODEC_H264;
+        else if (!strcmp(key, "auto_update"))
+            c->auto_update = atoi(value) != 0;
+        else if (!strcmp(key, "update_asked"))
+            c->update_asked = atoi(value) != 0;
+        else if (!strcmp(key, "seen_version"))
+            snprintf(c->seen_version, sizeof c->seen_version, "%s", value);
     }
     fclose(f);
     config_airplay_picture(c);
@@ -283,6 +302,10 @@ bool config_save(const char *path, const Config *c)
     fprintf(f, "# look: how the menus are drawn, fresh or classic\nlook=%s\n", c->look == LOOK_CLASSIC ? "classic" : "fresh");
     fprintf(f, "# play_picture: what Fresh's Play shows on the right, cover or moon\nplay_picture=%s\n",
             c->play_moon ? "moon" : "cover");
+    fprintf(f, "# auto_update=1: on start, look for a newer version on GitHub and download it; update_asked and\n"
+               "# seen_version: What's new has offered that once, and the version it was last shown for\n"
+               "auto_update=%d\nupdate_asked=%d\nseen_version=%s\n",
+            c->auto_update ? 1 : 0, c->update_asked ? 1 : 0, c->seen_version);
     for (int i = 0; i < CONFIG_RECENT && c->recent_name[i][0]; i++)
         fprintf(f, "recent%d=%d|%s\n", i + 1, c->recent_id[i], c->recent_name[i]);
     fclose(f);

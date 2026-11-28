@@ -1,6 +1,8 @@
 #include "ui/menu.h"
 
 #include "airplay/airplay.h"
+#include "core/update.h"
+#include "core/version.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -72,6 +74,8 @@ enum {
     ITEM_AIRPLAY_PICTURE,/* 1080p or 720p offered */
     ITEM_AIRPLAY_FPS,    /* 60 or 30 */
     ITEM_AIRPLAY_DELAY,  /* the phone's sound held back to meet the picture */
+    ITEM_AUTO_UPDATE,    /* look for a newer version on start (update.c) */
+    ITEM_UPDATE_CHECK,   /* look now; once one is downloaded, restart into it */
     ITEMS,
 };
 
@@ -127,8 +131,8 @@ static const Tab classic_tabs[TABS] = {
     { "Play", 3, { ITEM_CONNECT, ITEM_APP, ITEM_HOST } },
     { "Video", 9, { ITEM_RESOLUTION, ITEM_FPS, ITEM_BITRATE, ITEM_CODEC, ITEM_LOW_LATENCY, ITEM_FAST_DECODE,
                    ITEM_STATS, ITEM_HUD_CORNER, ITEM_HUD_SIZE } },
-    { "Network", 9, { ITEM_WAKE, ITEM_AUDIO_PACKETS, ITEM_PACKET_SIZE, ITEM_SLICES, ITEM_AIRPLAY, ITEM_AIRPLAY_NAME,
-                      ITEM_AIRPLAY_PICTURE, ITEM_AIRPLAY_FPS, ITEM_AIRPLAY_DELAY } },
+    { "Network", 10, { ITEM_WAKE, ITEM_AUDIO_PACKETS, ITEM_PACKET_SIZE, ITEM_SLICES, ITEM_AIRPLAY, ITEM_AIRPLAY_NAME,
+                       ITEM_AIRPLAY_PICTURE, ITEM_AIRPLAY_FPS, ITEM_AIRPLAY_DELAY, ITEM_AUTO_UPDATE } },
     { "Other", 10, { ITEM_AUTO_RESUME, ITEM_SHOW_RECENT, ITEM_MENU_COMBO, ITEM_AUDIO_ON_HOST, ITEM_SOUNDS, ITEM_RUMBLE,
                      ITEM_LOOK, ITEM_THEME, ITEM_VIDEO_TEST, ITEM_LOGGING } },
     { "About", 0, { 0 } },
@@ -145,7 +149,8 @@ static const Tab fresh_tabs[FRESH_TABS] = {
     { "Look", 7, { ITEM_LOOK, ITEM_PLAY_PICTURE, ITEM_THEME, ITEM_SHOW_RECENT, ITEM_STATS, ITEM_HUD_CORNER,
                    ITEM_HUD_SIZE } },
     { "AirPlay", 5, { ITEM_AIRPLAY, ITEM_AIRPLAY_NAME, ITEM_AIRPLAY_PICTURE, ITEM_AIRPLAY_FPS, ITEM_AIRPLAY_DELAY } },
-    { "Advanced", 4, { ITEM_PACKET_SIZE, ITEM_SLICES, ITEM_VIDEO_TEST, ITEM_LOGGING } },
+    { "Advanced", 6, { ITEM_PACKET_SIZE, ITEM_SLICES, ITEM_VIDEO_TEST, ITEM_LOGGING, ITEM_AUTO_UPDATE,
+                       ITEM_UPDATE_CHECK } },
     { "About", 0, { 0 } },
 };
 
@@ -323,7 +328,8 @@ static bool is_toggle(int item)
 {
     return item == ITEM_FAST_DECODE || item == ITEM_LOW_LATENCY || item == ITEM_DECODE ||
            item == ITEM_DRAW || item == ITEM_LOGGING || item == ITEM_SOUNDS || item == ITEM_AUTO_RESUME ||
-           item == ITEM_RUMBLE || item == ITEM_WAKE || item == ITEM_SHOW_RECENT || item == ITEM_AIRPLAY;
+           item == ITEM_RUMBLE || item == ITEM_WAKE || item == ITEM_SHOW_RECENT || item == ITEM_AIRPLAY ||
+           item == ITEM_AUTO_UPDATE;
 }
 
 static void change(int item, int step)
@@ -395,6 +401,14 @@ static void change(int item, int step)
     case ITEM_SHOW_RECENT:
         config->show_recent = !config->show_recent;
         break;
+    case ITEM_AUTO_UPDATE:
+        config->auto_update = !config->auto_update;
+        config->update_asked = true;   /* answered here: What's new needn't offer it */
+        if (config->auto_update)
+            update_start();
+        break;
+    case ITEM_UPDATE_CHECK:
+        return;   /* A looks, or restarts into what came down: nothing to step through */
     case ITEM_AIRPLAY:
         config->airplay = !config->airplay;
         break;
@@ -517,6 +531,7 @@ static bool poll_keyboard(void)
 static MenuAction fresh_update_play(uint16_t p, uint16_t nav, uint32_t pad);
 static void fresh_draw(uint32_t width, uint32_t height);
 static bool fresh_startup_skip(const InputState *input);
+static bool f_startup_running(void);
 static bool fresh_update_nav(uint16_t p, uint16_t nav, uint32_t pad, MenuAction *action);
 
 /* ---- input ---- */
@@ -720,9 +735,177 @@ static MenuAction activate(int item, uint32_t pad)
     case ITEM_AIRPLAY_NAME:
         open_keyboard(ITEM_AIRPLAY_NAME, pad);
         return MENU_NONE;
+    case ITEM_UPDATE_CHECK: {
+        UpdateView v;
+        update_get_view(&v);
+        if (v.state == UPDATE_READY)
+            return MENU_UPDATE;
+        update_start();
+        return MENU_NONE;
+    }
     default:
         change(item, 1);
         return MENU_NONE;
+    }
+}
+
+
+/* ---- notices over the menu ----
+ * What's new, the first time a version runs (config's seen_version is another's): its lines from version.h. After
+ * it, once, the offer of Automatic updates if they're off, the answer to turn them on under the cursor. And when an
+ * update has come down and checked out: restart into it now, or later (Check for updates then restarts). */
+enum { NOTICE_NONE, NOTICE_NEW, NOTICE_OFFER, NOTICE_READY };
+static int notice, notice_choice;
+static bool notice_ready_shown, notices_off;
+static char notice_version[16];
+
+void menu_set_notices(bool on)
+{
+    notices_off = !on;
+}
+
+/* Whether a notice has this frame's buttons; *action is what it asks of the app. */
+static bool update_notice(const InputState *input, MenuAction *action)
+{
+    *action = MENU_NONE;
+    if (notices_off || (fresh() && f_startup_running()))
+        return false;
+    if (notice == NOTICE_NONE) {
+        if (strcmp(config->seen_version, APP_VERSION) != 0) {
+            notice = NOTICE_NEW;
+        } else if (!notice_ready_shown) {
+            UpdateView v;
+            update_get_view(&v);
+            if (v.state == UPDATE_READY) {
+                notice = NOTICE_READY;
+                notice_ready_shown = true;
+                snprintf(notice_version, sizeof notice_version, "%s", v.version);
+            }
+        }
+        notice_choice = 0;
+        return notice != NOTICE_NONE;   /* the press that was under way isn't an answer */
+    }
+    uint32_t pad;
+    const uint16_t p = pressed_buttons(input, &pad);
+    const uint16_t nav = navigation(input);
+    if (notice != NOTICE_NEW && (nav & (INPUT_GAMEPAD_DPAD_LEFT | INPUT_GAMEPAD_DPAD_RIGHT))) {
+        notice_choice = (nav & INPUT_GAMEPAD_DPAD_RIGHT) ? 1 : 0;
+        uisound_play(UISOUND_MOVE);
+    }
+    const bool yes = (p & INPUT_GAMEPAD_A) && notice_choice == 0;
+    if (!(p & (INPUT_GAMEPAD_A | INPUT_GAMEPAD_B)))
+        return true;
+    uisound_play(yes ? UISOUND_SELECT : UISOUND_BACK);
+    switch (notice) {
+    case NOTICE_NEW:
+        snprintf(config->seen_version, sizeof config->seen_version, "%s", APP_VERSION);
+        notice = !config->auto_update && !config->update_asked ? NOTICE_OFFER : NOTICE_NONE;
+        notice_choice = 0;
+        break;
+    case NOTICE_OFFER:
+        config->update_asked = true;
+        if (yes) {
+            config->auto_update = true;
+            update_start();
+        }
+        notice = NOTICE_NONE;
+        break;
+    default:
+        notice = NOTICE_NONE;
+        if (yes)
+            *action = MENU_UPDATE;
+        break;
+    }
+    config_save(config_path, config);
+    return true;
+}
+
+/* A notice's button: the one under the cursor white, the other an outline. Returns its width. */
+static int32_t notice_button(int32_t right, int32_t y, const char *label, bool on)
+{
+    const int32_t w = gfx_text_width(label, 1) + 44, x = right - w;
+    if (on) {
+        gfx_rect((float)x, (float)y, (float)w, 44.0f, 22.0f, 0xFFF4F4F5);
+        gfx_text_center(x + w / 2, y + 12, 1, 0xFF121212, label);
+    } else {
+        gfx_rect((float)x, (float)y, (float)w, 44.0f, 22.0f, THEME_BORDER);
+        gfx_rect((float)x + 1.5f, (float)y + 1.5f, (float)w - 3.0f, 41.0f, 20.5f, THEME_SURFACE);
+        gfx_text_center(x + w / 2, y + 12, 1, THEME_TEXT_2, label);
+    }
+    return w;
+}
+
+/* Wrapped text (gfx_wrap's, changed in place), a line every line_h pixels. */
+static void notice_lines(int32_t x, int32_t y, uint32_t argb, char *wrapped, int32_t line_h)
+{
+    for (char *line = wrapped; line; y += line_h) {
+        char *next = strchr(line, '\n');
+        if (next)
+            *next++ = 0;
+        gfx_text(x, y, 1, argb, line);
+        line = next;
+    }
+}
+
+static void draw_notice(uint32_t width, uint32_t height)
+{
+    if (notice == NOTICE_NONE)
+        return;
+    enum { W = 780, PAD = 40, CHARS = (W - 2 * PAD - 22) / 10, LINE = 24 };
+    static const char *const news[] = { APP_WHATS_NEW };
+    static const char offer[] =
+        "Moonlight can look on GitHub for a newer version each time it starts and download it. It asks before "
+        "restarting into it, and never does so while a stream runs.\n\nIt stays off unless you turn it on, and you "
+        "can change it any time in Settings, Advanced.";
+    static const char ready[] = "It is downloaded and checked. Restarting takes a few seconds and installs it; your "
+                                "settings and pairing stay as they are.";
+    char title[64], wrapped[1024];
+    const char *body = notice == NOTICE_OFFER ? offer : ready;
+    int lines = 0;
+    if (notice == NOTICE_NEW) {
+        snprintf(title, sizeof title, "What's new in %s", APP_VERSION);
+        for (unsigned i = 0; i < COUNT(news); i++)
+            lines += gfx_wrap(wrapped, sizeof wrapped, news[i], CHARS);
+    } else {
+        if (notice == NOTICE_OFFER)
+            snprintf(title, sizeof title, "Automatic updates");
+        else
+            snprintf(title, sizeof title, "Version %s is ready", notice_version);
+        lines = gfx_wrap(wrapped, sizeof wrapped, body, CHARS + 2);
+    }
+    const int32_t body_h = lines * LINE + (notice == NOTICE_NEW ? ((int)COUNT(news) - 1) * 14 : 0);
+    const int32_t h = PAD + 40 + 28 + body_h + 36 + 44 + PAD - 8, x = ((int32_t)width - W) / 2,
+                  y = ((int32_t)height - h) / 2;
+    gfx_rect(0.0f, 0.0f, (float)width, (float)height, 0.0f, 0xD0000000);
+    /* The menu's own button hints go: the notice's take their place. */
+    gfx_rect(0.0f, THEME_FOOTER_Y - 14.0f, 1000.0f, 56.0f, 0.0f, 0xFF030304);
+    gfx_shadow((float)x, (float)y + 10.0f, W, (float)h, 24.0f, 40.0f, 0x90000000);
+    gfx_rect((float)x - 1.5f, (float)y - 1.5f, W + 3.0f, (float)h + 3.0f, 25.5f, THEME_BORDER);
+    gfx_rect((float)x, (float)y, W, (float)h, 24.0f, THEME_SURFACE);
+    gfx_text(x + PAD, y + PAD - 8, 2, THEME_TEXT, title);
+    int32_t ty = y + PAD + 40 + 20;
+    if (notice == NOTICE_NEW) {
+        for (unsigned i = 0; i < COUNT(news); i++) {
+            const int n = gfx_wrap(wrapped, sizeof wrapped, news[i], CHARS);
+            gfx_circle((float)(x + PAD + 5), (float)ty + 10.0f, 4.0f, THEME_ACCENT);
+            notice_lines(x + PAD + 22, ty, THEME_TEXT_2, wrapped, LINE);
+            ty += n * LINE + 14;
+        }
+    } else {
+        notice_lines(x + PAD, ty, THEME_TEXT_2, wrapped, LINE);
+    }
+    const int32_t by = y + h - PAD - 44 + 8, right = x + W - PAD;
+    if (notice == NOTICE_NEW) {
+        notice_button(right, by, "Continue", true);
+        static const char *const labels[] = { "Continue" };
+        ui_draw_hints("A", labels);
+    } else {
+        const char *const no = notice == NOTICE_OFFER ? "Not now" : "Later";
+        const char *const yes = notice == NOTICE_OFFER ? "Turn on" : "Restart now";
+        const int32_t w = notice_button(right, by, no, notice_choice == 1);
+        notice_button(right - w - 14, by, yes, notice_choice == 0);
+        const char *const labels[] = { "Choose", no };
+        ui_draw_hints("AB", labels);
     }
 }
 
@@ -744,6 +927,9 @@ static MenuAction update(const InputState *input)
         update_finder(input);
         return MENU_NONE;
     }
+    MenuAction notice_action;
+    if (update_notice(input, &notice_action))
+        return notice_action;
     uint32_t pad;
     const uint16_t p = pressed_buttons(input, &pad);
     const uint16_t nav = navigation(input);
@@ -1111,6 +1297,25 @@ static void item_help(int item, const char **help, const char **warning)
         *help = "Holds the phone's sound back so it meets the picture, which the console shows a little late. Raise "
                 "it if voices come before lips move.";
         break;
+    case ITEM_AUTO_UPDATE:
+        *help = "Each time Moonlight starts, it looks on GitHub for a newer version and downloads it. It asks before "
+                "restarting into it, and never while a stream runs. Your settings stay.";
+        break;
+    case ITEM_UPDATE_CHECK: {
+        static char text[200];
+        UpdateView v;
+        update_get_view(&v);
+        snprintf(text, sizeof text, "This is version " APP_VERSION ". A looks on GitHub for a newer one and "
+                 "downloads it.%s%s", v.state == UPDATE_IDLE || v.state == UPDATE_FAILED ? "" : " ",
+                 v.state == UPDATE_IDLE || v.state == UPDATE_FAILED ? "" : v.text);
+        *help = text;
+        if (v.state == UPDATE_FAILED) {
+            static char why[sizeof v.text];
+            snprintf(why, sizeof why, "%s", v.text);
+            *warning = why;
+        }
+        break;
+    }
     case ITEM_MENU_COMBO:
         *help = "What you hold for a second while streaming to open the stream menu. The game also gets the press: "
                 "pick one it doesn't use much.";
@@ -1311,6 +1516,9 @@ static void draw_value(int item, int32_t right, int32_t y, int32_t cy, bool sele
     case ITEM_AIRPLAY:
         draw_switch(right, cy, config->airplay);
         break;
+    case ITEM_AUTO_UPDATE:
+        draw_switch(right, cy, config->auto_update);
+        break;
     case ITEM_AIRPLAY_NAME:
         draw_choice(right, y, config->airplay_name, selected, text);
         break;
@@ -1421,6 +1629,8 @@ static const char *item_label(int item)
     case ITEM_LOOK: return "Look";
     case ITEM_PLAY_PICTURE: return "Play picture";
     case ITEM_FORGET: return "Forget this PC";
+    case ITEM_AUTO_UPDATE: return "Automatic updates";
+    case ITEM_UPDATE_CHECK: return "Check for updates";
     case ITEM_APP: return "App";
     case ITEM_HOST: return "Host PC";
     default: return "";
@@ -1448,6 +1658,8 @@ static Icon item_icon(int item)
     case ITEM_LOGGING: return ICON_LOG;
     case ITEM_SOUNDS: return ICON_SPEAKER;
     case ITEM_AUTO_RESUME: return ICON_RECONNECT;
+    case ITEM_AUTO_UPDATE: return ICON_RECONNECT;
+    case ITEM_UPDATE_CHECK: return ICON_RECONNECT;
     case ITEM_HUD_CORNER: return ICON_HUD_CORNER;
     case ITEM_HUD_SIZE: return ICON_STATS;
     case ITEM_RUMBLE: return ICON_RUMBLE;
@@ -1496,7 +1708,7 @@ static void draw_about(int32_t y)
     const int32_t x = CONTENT_X + 16;
     gfx_text(x, y, 2, THEME_TEXT, "Moonlight 360");
     gfx_text(x + gfx_text_width("Moonlight 360", 2) + 16, y + 14, 1, THEME_TEXT_3,
-             "version 0.4  \xC2\xB7  build " __DATE__ " " __TIME__);
+             "version " APP_VERSION "  \xC2\xB7  build " __DATE__ " " __TIME__);
     y += 48;
     gfx_text(x, y, 1, THEME_TEXT_2,
              "Streams games from a PC running Sunshine, Apollo or Vibeshine to an Xbox 360 (RGH, Aurora).");
@@ -2151,7 +2363,16 @@ static void draw_picker(void)
              running ? "Running on the PC: A picks it, and Connect resumes it." : "A picks it for Connect.");
 }
 
+static void draw_menu(uint32_t width, uint32_t height);
+
 void menu_draw(uint32_t width, uint32_t height)
+{
+    draw_menu(width, height);
+    if (!picker_open && !finder_open)
+        draw_notice(width, height);
+}
+
+static void draw_menu(uint32_t width, uint32_t height)
 {
     if (fresh()) {
         fresh_draw(width, height);

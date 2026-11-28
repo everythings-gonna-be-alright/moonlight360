@@ -66,6 +66,9 @@ typedef struct {
     bool logging;       /* write the log (moonlight360.log); off by default: each line is a write to the disk */
     int look;           /* how the menus are drawn: LOOK_FRESH (the default) or LOOK_CLASSIC */
     bool play_moon;     /* Fresh's Play shows the moon and its sky where the app's cover goes */
+    bool auto_update;   /* on start, look for a newer version on GitHub and download it (update.c); off by default */
+    bool update_asked;  /* What's new has offered Automatic updates once: it doesn't ask again */
+    char seen_version[16];   /* the version whose What's new was shown ("" never): another one shows its own */
 } Config;
 
 /* Reads the file into config (defaults for anything missing). Returns whether a host is set. */

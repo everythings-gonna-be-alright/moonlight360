@@ -307,6 +307,11 @@ uint32_t xsdk_xam_keyboard(uint32_t user, const uint16_t *t, const uint16_t *d, 
 }
 uint32_t xsdk_xam_wait(XAM_OVERLAPPED *o, uint32_t timeout_ms, uint32_t *result) { (void)o, (void)timeout_ms, (void)result; return ERROR_SUCCESS; }
 bool config_save(const char *path, const Config *config) { (void)path, (void)config; return true; }
+/* The updater, as the shots need it: nothing looked for unless a shot says so. */
+#include "core/update.h"
+static UpdateView preview_update;
+void update_get_view(UpdateView *view) { *view = preview_update; }
+void update_start(void) {}
 const char *menu_combo_name(int combo)
 {
     static const char *const names[] = { "Back", "Start", "Back + Start", "LB + RB" };
@@ -454,6 +459,38 @@ static void shot_settled(const char *dir, const char *name, int frames)
     char path[512];
     snprintf(path, sizeof path, "%s/%s.png", dir, name);
     write_png(path);
+}
+
+/* The notices over the menu and the rows behind them, as fresh-15 to fresh-18. */
+static void notice_shots(const char *dir)
+{
+    static Config config = { .host = "192.168.1.100", .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 35000,
+                             .codec = CODEC_MPEG2, .low_latency = true, .decode = true, .draw = true,
+                             .audio_packet_ms = 20, .packet_size = 1392, .slices = 24, .app_id = 3, .airplay = true,
+                             .airplay_name = "Moonlight 360", .airplay_width = 1440, .airplay_height = 1080,
+                             .airplay_fps = 60, .stats_mode = STATS_COMPACT, .look = LOOK_FRESH };
+    snprintf(config.app, sizeof config.app, "Red Dead Redemption 2");
+    menu_open(&config, "moonlight.ini");
+    menu_set_notices(true);
+    press(INPUT_GAMEPAD_A);                            /* past the startup, if this is the first menu drawn */
+    shot_settled(dir, "fresh-15-whats-new", 4);        /* a version's first start */
+    press(INPUT_GAMEPAD_A);
+    shot_settled(dir, "fresh-16-updates-offer", 4);    /* then, once: Automatic updates? */
+    press(INPUT_GAMEPAD_B);                            /* not now */
+    preview_update = (UpdateView){ .state = UPDATE_READY, .version = "0.5.1",
+                                   .text = "Version 0.5.1 is ready: restart to install it." };
+    press(0);                                          /* a frame of the menu: it sees the update */
+    shot_settled(dir, "fresh-17-update-ready", 4);     /* one came down and checked out */
+    press(INPUT_GAMEPAD_B);                            /* later: Check for updates restarts into it */
+    press(INPUT_GAMEPAD_RIGHT_SHOULDER);               /* Settings, down to Advanced, in, down to the last row */
+    for (int i = 0; i < 6; i++)
+        press(INPUT_GAMEPAD_DPAD_DOWN);
+    press(INPUT_GAMEPAD_A);
+    for (int i = 0; i < 5; i++)
+        press(INPUT_GAMEPAD_DPAD_DOWN);
+    shot_settled(dir, "fresh-18-update-row", 20);
+    preview_update = (UpdateView){ 0 };
+    menu_set_notices(false);
 }
 
 /* The Fresh look's screens, as fresh-*.png. */
@@ -1311,6 +1348,7 @@ int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : ".";
     gfx_init();
+    menu_set_notices(false);   /* the shots are of the menus; notice_shots turns them on for its own */
     if (argc > 2 && !strcmp(argv[2], "connect")) {
         /* Fresh's connecting screen in motion: a step every 50 frames; every 2nd frame as connect-NNNN.png. */
         static Config c = { .look = LOOK_FRESH, .host = "192.168.1.100", .width = 1920, .height = 1080, .fps = 60,
@@ -1340,6 +1378,11 @@ int main(int argc, char **argv)
     }
     if (argc > 2 && !strcmp(argv[2], "fresh")) {
         fresh_shots(dir);
+        notice_shots(dir);
+        return 0;
+    }
+    if (argc > 2 && !strcmp(argv[2], "notices")) {
+        notice_shots(dir);
         return 0;
     }
     if (argc > 2 && !strcmp(argv[2], "tour")) {
@@ -1489,7 +1532,22 @@ int main(int argc, char **argv)
     press(INPUT_GAMEPAD_DPAD_UP);
     press(INPUT_GAMEPAD_RIGHT_SHOULDER);
     press(INPUT_GAMEPAD_DPAD_DOWN);
+    for (int i = 0; i < 12; i++) {   /* the new tab fades in over a few frames */
+        clear();
+        gfx_frame_begin(W, H);
+        menu_draw(W, H);
+    }
     shot_menu(dir, "5-network");
+    for (int i = 0; i < 8; i++)      /* its last row, Automatic updates */
+        press(INPUT_GAMEPAD_DPAD_DOWN);
+    for (int i = 0; i < 12; i++) {
+        clear();
+        gfx_frame_begin(W, H);
+        menu_draw(W, H);
+    }
+    shot_menu(dir, "5a-network-updates");
+    for (int i = 0; i < 8; i++)
+        press(INPUT_GAMEPAD_DPAD_UP);
     press(INPUT_GAMEPAD_RIGHT_SHOULDER);
     press(INPUT_GAMEPAD_DPAD_UP);   /* Logging, the last row */
     for (int i = 0; i < 12; i++) {   /* past the tab's fade */
