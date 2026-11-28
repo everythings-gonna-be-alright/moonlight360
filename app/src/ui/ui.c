@@ -35,11 +35,6 @@ void ui_draw_wordmark(int32_t x, int32_t cy)
     gfx_scale_end();
 }
 
-bool ui_fresh(void)
-{
-    return theme_look == LOOK_FRESH;
-}
-
 void ui_draw_veil(uint32_t width, uint32_t height, float alpha)
 {
     if (alpha <= 0.0f)
@@ -50,13 +45,7 @@ void ui_draw_veil(uint32_t width, uint32_t height, float alpha)
 
 void ui_draw_header(void)
 {
-    if (theme_look == LOOK_FRESH) {   /* Fresh: the name alone */
-        ui_draw_wordmark(THEME_LEFT, THEME_HEADER_Y + 22);
-        return;
-    }
-    gfx_logo(THEME_LEFT, THEME_HEADER_Y, 48.0f);
-    gfx_text(THEME_LEFT + 64, THEME_HEADER_Y + 4, 2, THEME_TEXT, T("Moonlight"));
-    gfx_text(THEME_LEFT + 64 + gfx_text_width(T("Moonlight "), 2), THEME_HEADER_Y + 4, 2, THEME_ACCENT_TEXT, "360");
+    ui_draw_wordmark(THEME_LEFT, THEME_HEADER_Y + 22);
 }
 
 /* Lines of text, each centred on center_x. */
@@ -118,79 +107,7 @@ void ui_draw_status(uint32_t width, uint32_t height, const char *title, const ch
 void ui_draw_progress(uint32_t width, uint32_t height, const char *title, const char *subtitle,
                       const char *const *names, int count, int current, const char *detail)
 {
-    if (theme_look == LOOK_FRESH) {
-        menu_draw_progress_fresh(width, height, title, subtitle, names, count, current, detail);
-        return;
-    }
-    enum { CARD_W = 820, CARD_H = 380, NODE_R = 16, TRACK_H = 4 };
-    ui_draw_background(width, height);
-    ui_draw_header();
-    const uint32_t frame = gfx_frame();
-    const float t = (float)frame / 60.0f;
-
-    /* Time on this connection: from the first frame drawn after a gap (a new connection). */
-    static uint32_t last_frame, started;
-    if (frame - last_frame > 2)
-        started = frame;
-    last_frame = frame;
-
-    const float cx = (float)width / 2.0f, cy = (float)height / 2.0f;
-    const float x = cx - CARD_W / 2.0f, y = cy - CARD_H / 2.0f - 6.0f;
-    gfx_rect(x, y, CARD_W, CARD_H, THEME_RADIUS, THEME_BORDER);
-    gfx_rect(x + 1.0f, y + 1.0f, CARD_W - 2.0f, CARD_H - 2.0f, THEME_RADIUS - 1, THEME_SURFACE);
-
-    /* What's being connected: the app, big, and where and how. */
-    const int32_t left = (int32_t)x + 44;
-    gfx_text(left, (int32_t)y + 34, 1, THEME_ACCENT_TEXT, T("CONNECTING"));
-    gfx_text(left, (int32_t)y + 58, 3, THEME_TEXT, title);
-    gfx_text(left, (int32_t)y + 124, 1, THEME_TEXT_2, subtitle);
-    char seconds[16];
-    snprintf(seconds, sizeof seconds, "%u s", (unsigned)((frame - started) / 60));
-    gfx_text_right((int32_t)(x + CARD_W) - 44, (int32_t)y + 34, 1, THEME_TEXT_3, seconds);
-
-    /* The steps across the card: a track whose orange part slides on to the step under way. */
-    const float track_y = y + 214.0f;
-    const float first_x = x + 92.0f, span = CARD_W - 184.0f;
-    const float step_w = count > 1 ? span / (float)(count - 1) : 0.0f;
-    static float fill = -1.0f;
-    const float target = step_w * (float)current;
-    fill = fill < 0.0f || target < fill - 1.0f ? target : fill + (target - fill) * 0.12f;
-    gfx_rect(first_x, track_y - TRACK_H / 2.0f, span, TRACK_H, TRACK_H / 2.0f, THEME_TRACK);
-    if (fill > 0.0f)
-        gfx_rect(first_x, track_y - TRACK_H / 2.0f, fill, TRACK_H, TRACK_H / 2.0f, THEME_GOOD);
-    for (int i = 0; i < count; i++) {
-        const float nx = first_x + step_w * (float)i;
-        uint32_t label = THEME_TEXT_3;
-        if (i < current) {
-            gfx_circle(nx, track_y, NODE_R, THEME_GOOD);
-            gfx_text_center((int32_t)nx, (int32_t)track_y - 10, 1, THEME_ON_ACCENT, "\xE2\x9C\x93");   /* U+2713 */
-            label = THEME_TEXT_2;
-        } else if (i == current) {
-            /* A glow that breathes, the ring and a spinner in it. */
-            const float breath = 0.5f + 0.5f * sinf(t * 6.2831853f / 1.6f);
-            gfx_circle(nx, track_y, NODE_R + 6.0f + 4.0f * breath,
-                       (uint32_t)(0x18 + 0x20 * breath) << 24 | (THEME_ACCENT & 0x00FFFFFF));
-            gfx_circle(nx, track_y, NODE_R, THEME_ACCENT);
-            gfx_circle(nx, track_y, NODE_R - 3.0f, THEME_SURFACE);
-            gfx_spinner(nx, track_y, NODE_R - 8.0f, THEME_ACCENT);
-            label = THEME_TEXT;
-        } else {
-            gfx_circle(nx, track_y, NODE_R, THEME_TRACK);
-            gfx_circle(nx, track_y, NODE_R - 3.0f, THEME_SURFACE);
-        }
-        gfx_text_center((int32_t)nx, (int32_t)track_y + NODE_R + 14, 1, label, T(names[i]));
-    }
-
-    /* What the step under way is doing. */
-    const float dy = y + CARD_H - 76.0f;
-    gfx_rect(x + 32.0f, dy, CARD_W - 64.0f, 48.0f, 12.0f, THEME_ROW_SELECTED);
-    char line[160];
-    gfx_fit(line, sizeof line, detail && detail[0] ? detail : T(names[current < count ? current : count - 1]), 70);
-    gfx_circle(x + 58.0f, dy + 24.0f, 5.0f, THEME_ACCENT);
-    gfx_text(left + 30, (int32_t)dy + 14, 1, THEME_TEXT_2, line);
-
-    static const char *const labels[] = { N_("Exit") };
-    ui_draw_hints("K", labels);
+    menu_draw_progress_fresh(width, height, title, subtitle, names, count, current, detail);
 }
 
 /* A small "Stand with Ukraine" badge at the right end of the footer: the flag and the words. */
@@ -230,12 +147,6 @@ void ui_draw_hints(const char *buttons, const char *const *labels)
     }
     draw_ukraine_badge(x);
     hints_right = x;
-}
-
-void ui_footer_free_span(int32_t *left, int32_t *right)
-{
-    *left = hints_right;
-    *right = THEME_RIGHT - badge_width();
 }
 
 static uint32_t load_colour(int percent)
@@ -701,13 +612,3 @@ void ui_draw_stats(int mode, int corner, int size, const HudStats *hud, const Pe
     gfx_scale_end();
 }
 
-void ui_draw_temperatures(const PerfReadings *perf)
-{
-    if (perf->temp_cpu <= 0)
-        return;
-    char text[64];
-    snprintf(text, sizeof text, "CPU %.0f\xC2\xB0" "C   GPU %.0f\xC2\xB0" "C", perf->temp_cpu, perf->temp_gpu);
-    const uint32_t c = perf->temp_cpu > perf->temp_gpu ? temperature_colour(perf->temp_cpu)
-                                                        : temperature_colour(perf->temp_gpu);
-    gfx_text_right(THEME_RIGHT - badge_width() - 32, THEME_FOOTER_Y + 4, 1, c == THEME_TEXT_2 ? THEME_TEXT_3 : c, text);
-}

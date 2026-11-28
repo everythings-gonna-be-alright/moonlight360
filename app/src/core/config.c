@@ -164,7 +164,6 @@ bool config_load(const char *path, Config *c)
     c->logging = false;
     c->ui_sounds = true;
     c->theme = 0;
-    c->look = LOOK_FRESH;
     c->play_moon = false;
     c->language = 0;   /* LANG_AUTO */
     c->auto_update = false;
@@ -241,7 +240,7 @@ bool config_load(const char *path, Config *c)
         else if (!strcmp(key, "theme"))
             c->theme = atoi(value);
         else if (!strcmp(key, "look"))
-            c->look = !strcmp(value, "classic") ? LOOK_CLASSIC : LOOK_FRESH;
+            ;   /* "look": the Classic look is gone (0.6.0), and so is the choice */
         else if (!strcmp(key, "language")) {
             static const char *const names[] = { "auto", "en", "uk", "fr", "es" };
             c->language = 0;
@@ -426,7 +425,6 @@ bool config_save(const char *path, const Config *c)
                "# airplay_delay_ms: their sound held back to meet the picture\n"
                "airplay_name=%s\nairplay_width=%d\nairplay_height=%d\nairplay_fps=%d\nairplay_delay_ms=%d\n",
             c->airplay_name, c->airplay_width, c->airplay_height, c->airplay_fps, c->airplay_delay_ms);
-    fprintf(f, "# look: how the menus are drawn, fresh or classic\nlook=%s\n", c->look == LOOK_CLASSIC ? "classic" : "fresh");
     fprintf(f, "# play_picture: what Fresh's Play shows on the right, cover or moon\nplay_picture=%s\n",
             c->play_moon ? "moon" : "cover");
     static const char *const languages[] = { "auto", "en", "uk", "fr", "es" };

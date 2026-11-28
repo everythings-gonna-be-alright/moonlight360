@@ -166,7 +166,7 @@ static void f_glow(uint32_t rgb, float strength)
                (uint32_t)(a * 255.0f) << 24 | (uint32_t)r << 16 | (uint32_t)g << 8 | (uint32_t)b);
 }
 
-/* Texts written for Classic's tabs, with Fresh's places in their place. */
+/* Help texts naming the old tabs, with the Settings sections in their place. */
 static const char *f_places(const char *text)
 {
     static const char *const swaps[][2] = {
@@ -199,7 +199,7 @@ static const char *f_places(const char *text)
 }
 
 /* Play's right side: the app's cover, its colour lighting the page; or, if chosen (Look, Play picture), the moon
- * and its night sky, as Classic has it. Before a PC is set, the moon too. */
+ * and its night sky. Before a PC is set, the moon too. */
 static void f_cover(int id, const char *name, float x, float y, float w, float h, uint32_t tint);
 static void f_picture(bool host, int id, const char *name, bool error)
 {
@@ -769,8 +769,6 @@ static bool f_toggle_on(int item)
     switch (item) {
     case ITEM_FAST_DECODE: return config->fast_decode;
     case ITEM_LOW_LATENCY: return config->low_latency;
-    case ITEM_DECODE: return config->decode;
-    case ITEM_DRAW: return config->draw;
     case ITEM_LOGGING: return config->logging;
     case ITEM_SOUNDS: return config->ui_sounds;
     case ITEM_AUTO_RESUME: return config->auto_resume;
@@ -826,7 +824,6 @@ static void f_value_text(int item, char *out, size_t size, bool *warn)
     }
     case ITEM_MENU_COMBO: snprintf(out, size, "Hold %s", menu_combo_name(config->menu_combo)); break;
     case ITEM_THEME: snprintf(out, size, "%s", T(theme->name)); break;
-    case ITEM_LOOK: snprintf(out, size, "%s", config->look == LOOK_CLASSIC ? T("Classic") : T("Fresh")); break;
     case ITEM_LANGUAGE: snprintf(out, size, "%s", language_name()); break;
     case ITEM_PLAY_PICTURE: snprintf(out, size, "%s", config->play_moon ? T("Moon") : T("Cover")); break;
     case ITEM_AUDIO_ON_HOST: snprintf(out, size, "%s", config->audio_on_host ? "PC" : "Xbox"); break;
@@ -879,7 +876,7 @@ static void f_value_text(int item, char *out, size_t size, bool *warn)
 /* A small heading over row i of a section, or NULL. */
 static const char *f_heading(int t, int i)
 {
-    if (t == 5 && i == 5)
+    if (t == 5 && i == 4)
         return T("STATS OVER THE GAME");
     return NULL;
 }
@@ -1293,11 +1290,6 @@ static void fresh_draw_menu(uint32_t width, uint32_t height)
 
 /* ---- the app's cover for the stream menu (overlay.c) ---- */
 
-void menu_draw_app_cover(float x, float y, float w, float h)
-{
-    f_cover(config->app_id, config->app, x, y, w, h, 0xFFFFFFFF);
-}
-
 /* ---- the startup: stars, the moon rises and turns to a crescent, the name comes, then Play; any button skips ---- */
 
 enum { F_STARTUP_FRAMES = 96 };   /* 1.6 s */
@@ -1318,7 +1310,7 @@ static bool f_startup_running(void)
 
 static bool fresh_startup_skip(const InputState *input)
 {
-    if (!fresh() || !f_startup_running())
+    if (!f_startup_running())
         return false;
     for (int p = 0; p < INPUT_PADS; p++)
         if (input->pressed[p])

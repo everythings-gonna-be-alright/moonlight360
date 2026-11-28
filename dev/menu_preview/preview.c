@@ -455,7 +455,7 @@ static void notice_shots(const char *dir)
                              .codec = CODEC_MPEG2, .low_latency = true, .decode = true, .draw = true,
                              .audio_packet_ms = 20, .packet_size = 1392, .slices = 24, .app_id = 3, .airplay = true,
                              .airplay_name = "Moonlight 360", .airplay_width = 1440, .airplay_height = 1080,
-                             .airplay_fps = 60, .stats_mode = STATS_COMPACT, .look = LOOK_FRESH };
+                             .airplay_fps = 60, .stats_mode = STATS_COMPACT };
     snprintf(config.app, sizeof config.app, "Red Dead Redemption 2");
     menu_open(&config, "moonlight.ini");
     menu_set_notices(true);
@@ -511,7 +511,7 @@ static void fresh_shots(const char *dir)
                              .bitrate_kbps = 30000, .fast_decode = false, .low_latency = true, .decode = true,
                              .draw = true, .audio_packet_ms = 20, .packet_size = 1392, .slices = 24, .app_id = 3,
                              .recent_id = { 3, 6, 4, 5 }, .show_recent = true, .airplay = true, .airplay_name = "Moonlight 360", .airplay_height = 1080, .airplay_fps = 60, .ui_sounds = true,
-                             .stats_mode = STATS_COMPACT, .look = LOOK_FRESH,
+                             .stats_mode = STATS_COMPACT ,
                              .recent_name = { "Red Dead Redemption 2", "Cyberpunk 2077", "Grand Theft Auto VI",
                                               "Forza Horizon 6" } };
     snprintf(config.app, sizeof config.app, "Red Dead Redemption 2");
@@ -661,8 +661,7 @@ static void fresh_shots(const char *dir)
     overlay_close();
 
     static Config empty = { .app = "Desktop", .width = 1280, .height = 720, .fps = 30, .bitrate_kbps = 8000,
-                            .decode = true, .draw = true, .audio_packet_ms = 20, .packet_size = 1392, .slices = 24,
-                            .look = LOOK_FRESH };
+                            .decode = true, .draw = true, .audio_packet_ms = 20, .packet_size = 1392, .slices = 24 };
     menu_open(&empty, "moonlight.ini");
     shot_settled(dir, "fresh-0-welcome", 20);
 }
@@ -1365,7 +1364,7 @@ int main(int argc, char **argv)
     menu_set_notices(false);   /* the shots are of the menus; notice_shots turns them on for its own */
     if (argc > 2 && !strcmp(argv[2], "connect")) {
         /* Fresh's connecting screen in motion: a step every 50 frames; every 2nd frame as connect-NNNN.png. */
-        static Config c = { .look = LOOK_FRESH, .host = "192.168.1.100", .width = 1920, .height = 1080, .fps = 60,
+        static Config c = { .host = "192.168.1.100", .width = 1920, .height = 1080, .fps = 60,
                             .bitrate_kbps = 30000, .decode = true, .draw = true, .app_id = 3, .show_recent = true, .airplay = true, .airplay_name = "Moonlight 360", .airplay_height = 1080, .airplay_fps = 60,
                             .recent_id = { 3, 6, 4, 5 },
                             .recent_name = { "Red Dead Redemption 2", "Cyberpunk 2077", "Grand Theft Auto VI",
@@ -1403,7 +1402,7 @@ int main(int argc, char **argv)
         /* A walk through the app for the README: tour-NNNN.png, 60 a second, or 30 with "tour 2". */
         if (argc > 3)
             tour_stride = atoi(argv[3]) > 0 ? atoi(argv[3]) : 1;
-        static Config c = { .look = LOOK_FRESH, .host = "192.168.1.100", .app = "Red Dead Redemption 2", .width = 1920,
+        static Config c = { .host = "192.168.1.100", .app = "Red Dead Redemption 2", .width = 1920,
                             .height = 1080, .fps = 60, .bitrate_kbps = 30000, .decode = true, .draw = true,
                             .audio_packet_ms = 20, .packet_size = 1392, .slices = 24, .app_id = 3, .low_latency = true,
                             .stats_mode = 1, .host_mac = "a8:5e:45:1c:2b:7f", .ui_sounds = true, .rumble = true,
@@ -1448,7 +1447,7 @@ int main(int argc, char **argv)
     if (argc > 4 && !strcmp(argv[2], "sky")) {
         /* The Play tab's sky from argv[3] to argv[4] seconds (the clock run on to the start without drawing; an event
          * starts on the first frame it's due), every quarter second as sky-SSS.ss.png: for the rare events. */
-        static Config sky = { .look = LOOK_CLASSIC, .host = "192.168.1.100", .app = "Desktop", .width = 1280, .height = 720, .fps = 30,
+        static Config sky = { .host = "192.168.1.100", .app = "Desktop", .width = 1280, .height = 720, .fps = 30,
                               .bitrate_kbps = 8000, .decode = true, .draw = true, .audio_packet_ms = 20,
                               .packet_size = 1392, .slices = 6 };
         menu_open(&sky, "moonlight.ini");
@@ -1470,7 +1469,7 @@ int main(int argc, char **argv)
     }
     if (argc > 3 && !strcmp(argv[2], "moon")) {
         /* The Play tab's sky over time: every third frame (20 a second) of argv[3] seconds, as moon-NNNN.png. */
-        static Config sky = { .look = LOOK_CLASSIC, .host = "192.168.1.100", .app = "Desktop", .width = 1280, .height = 720, .fps = 30,
+        static Config sky = { .host = "192.168.1.100", .app = "Desktop", .width = 1280, .height = 720, .fps = 30,
                               .bitrate_kbps = 8000, .decode = true, .draw = true, .audio_packet_ms = 20,
                               .packet_size = 1392, .slices = 6 };
         menu_open(&sky, "moonlight.ini");
@@ -1487,128 +1486,9 @@ int main(int argc, char **argv)
         }
         return 0;
     }
-    static Config config = { .host = "192.168.1.100", .app = "Desktop", .width = 1920, .height = 1080, .fps = 60,
-                             .bitrate_kbps = 20000, .fast_decode = false, .decode = true, .draw = true,
-                             .audio_packet_ms = 20, .packet_size = 1392, .slices = 24, .app_id = 3,
-                             .recent_id = { 3, 6, 4, 5 }, .show_recent = true, .airplay = true, .airplay_name = "Moonlight 360", .airplay_height = 1080, .airplay_fps = 60, .look = LOOK_CLASSIC,
-                             .recent_name = { "Red Dead Redemption 2", "Cyberpunk 2077", "Grand Theft Auto VI",
-                                              "Forza Horizon 6" } };
-    snprintf(config.app, sizeof config.app, "Red Dead Redemption 2");
-    menu_open(&config, "moonlight.ini");
-    shot_menu(dir, "1-play");
-    press(INPUT_GAMEPAD_DPAD_DOWN);
-    shot_menu(dir, "2-play-app");
-    press(INPUT_GAMEPAD_DPAD_DOWN);    /* Host PC */
-    press(INPUT_GAMEPAD_DPAD_DOWN);    /* onto Recent */
-    press(INPUT_GAMEPAD_DPAD_RIGHT);
-    for (int i = 0; i < 20; i++) {   /* the ring settles */
-        gfx_frame_begin(W, H);
-        menu_draw(W, H);
-    }
-    shot_menu(dir, "2b-play-recent");
-    press(INPUT_GAMEPAD_DPAD_UP);      /* back to Host PC */
-    press(INPUT_GAMEPAD_DPAD_UP);      /* App */
-    menu_set_message("Could not reach Sunshine at 192.168.1.100:\ncURL error: Could not connect to server (-5)\n"
-                     "Check the Host PC setting.");
-    shot_menu(dir, "3-play-error");
-    menu_set_message("No app named \"Elden Ring\" on the host.\nApps: Desktop, Steam Big Picture, Hades II, Forza "
-                     "Horizon 5, Stardew Valley, Hollow Knight, Balatro, Cyberpunk 2077, Baldur's Gate 3, Red Dead "
-                     "Redemption 2, The Witcher 3, Celeste, Dead Cells, Hollow Knight Silksong, Sea of Thieves\n"
-                     "Change the App setting.");
-    shot_menu(dir, "3b-play-error-long");
-    menu_set_message(NULL);
-    press(INPUT_GAMEPAD_RIGHT_SHOULDER);
-    press(INPUT_GAMEPAD_DPAD_DOWN);   /* 1080p picture */
-    press(INPUT_GAMEPAD_DPAD_DOWN);
-    press(INPUT_GAMEPAD_DPAD_DOWN);   /* Bitrate */
-    for (int i = 0; i < 12; i++) {   /* past the tab's fade */
-        gfx_frame_begin(W, H);
-        menu_draw(W, H);
-    }
-    shot_menu(dir, "4-video");
-    press(INPUT_GAMEPAD_DPAD_UP);   /* Frame rate, at 1080p and 60 fps: the lean-stream notice */
-    shot_menu(dir, "4b-video-warning");
-    press(INPUT_GAMEPAD_DPAD_DOWN);
-    press(INPUT_GAMEPAD_DPAD_DOWN);
-    press(INPUT_GAMEPAD_DPAD_DOWN);
-    press(INPUT_GAMEPAD_DPAD_DOWN);
-    press(INPUT_GAMEPAD_DPAD_DOWN);   /* Stats */
-    press(INPUT_GAMEPAD_Y);   /* details on */
-    shot_menu(dir, "4c-video-stats-details");
-    press(INPUT_GAMEPAD_DPAD_DOWN);
-    press(INPUT_GAMEPAD_DPAD_DOWN);   /* Stats size, the last row: the tab scrolls */
-    for (int i = 0; i < 20; i++) {
-        gfx_frame_begin(W, H);
-        menu_draw(W, H);
-    }
-    shot_menu(dir, "4d-video-scrolled");
-    press(INPUT_GAMEPAD_DPAD_UP);
-    press(INPUT_GAMEPAD_DPAD_UP);
-    press(INPUT_GAMEPAD_RIGHT_SHOULDER);
-    press(INPUT_GAMEPAD_DPAD_DOWN);
-    for (int i = 0; i < 12; i++) {   /* the new tab fades in over a few frames */
-        clear();
-        gfx_frame_begin(W, H);
-        menu_draw(W, H);
-    }
-    shot_menu(dir, "5-network");
-    for (int i = 0; i < 8; i++)      /* its last row, Automatic updates */
-        press(INPUT_GAMEPAD_DPAD_DOWN);
-    for (int i = 0; i < 12; i++) {
-        clear();
-        gfx_frame_begin(W, H);
-        menu_draw(W, H);
-    }
-    shot_menu(dir, "5a-network-updates");
-    for (int i = 0; i < 8; i++)
-        press(INPUT_GAMEPAD_DPAD_UP);
-    press(INPUT_GAMEPAD_RIGHT_SHOULDER);
-    press(INPUT_GAMEPAD_DPAD_UP);   /* Logging, the last row */
-    for (int i = 0; i < 12; i++) {   /* past the tab's fade */
-        gfx_frame_begin(W, H);
-        menu_draw(W, H);
-    }
-    shot_menu(dir, "5b-other");
-    press(INPUT_GAMEPAD_DPAD_UP);      /* up from Logging to Theme */
-    press(INPUT_GAMEPAD_DPAD_UP);
-    press(INPUT_GAMEPAD_DPAD_RIGHT);   /* Blue */
-    for (int i = 0; i < 12; i++) {
-        gfx_frame_begin(W, H);
-        menu_draw(W, H);
-    }
-    shot_menu(dir, "5d-theme-blue");
-    press(INPUT_GAMEPAD_DPAD_LEFT);    /* back to Orange */
-    press(INPUT_GAMEPAD_DPAD_DOWN);    /* and down to Logging */
-    press(INPUT_GAMEPAD_DPAD_DOWN);
-    press(INPUT_GAMEPAD_RIGHT_SHOULDER);
-    for (int i = 0; i < 12; i++) {   /* past the tab's fade */
-        gfx_frame_begin(W, H);
-        menu_draw(W, H);
-    }
-    shot_menu(dir, "5c-about");
-    config.logging = true;
-    press(INPUT_GAMEPAD_Y);   /* the log */
-    shot_menu(dir, "5e-about-log");
-    press(INPUT_GAMEPAD_Y);
-    config.logging = false;
-    press(INPUT_GAMEPAD_RIGHT_SHOULDER);   /* back to Play */
-    press(INPUT_GAMEPAD_DPAD_DOWN);        /* Host PC */
-    press(INPUT_GAMEPAD_A);                /* the finder */
-    for (int i = 0; i < 12; i++) {
-        gfx_frame_begin(W, H);
-        menu_draw(W, H);
-    }
-    shot_menu(dir, "6b-finder");
-    press(INPUT_GAMEPAD_B);
-    press(INPUT_GAMEPAD_DPAD_UP);          /* App again */
-    press(INPUT_GAMEPAD_A);                /* the picker */
-    for (int i = 0; i < 12; i++) {   /* covers made, the row settled: on the current app */
-        gfx_frame_begin(W, H);
-        menu_draw(W, H);
-    }
-    shot_menu(dir, "6-picker");
-    press(INPUT_GAMEPAD_B);
-
+    /* Everything: the menus, the notices, then the screens and the stats over a game. */
+    fresh_shots(dir);
+    notice_shots(dir);
     clear();
     gfx_frame_begin(W, H);
     ui_draw_status(W, H, "Pair with your PC",
@@ -1717,12 +1597,6 @@ int main(int argc, char **argv)
     ui_draw_stats(STATS_COMPACT, HUD_TOP_LEFT, HUD_MEDIUM, &phone, &perf, &quiet, &hist);
     snprintf(path, sizeof path, "%s/14-stats-airplay-compact.png", dir);
     write_png(path);
-
-    static Config empty = { .app = "Desktop", .width = 1280, .height = 720, .fps = 30, .bitrate_kbps = 8000,
-                            .decode = true, .draw = true, .audio_packet_ms = 20, .packet_size = 1392, .slices = 24,
-                            .look = LOOK_CLASSIC };
-    menu_open(&empty, "moonlight.ini");
-    shot_menu(dir, "0-welcome");
 
     clear();   /* the logo, big and at its real size, for judging it */
     gfx_frame_begin(W, H);

@@ -31,7 +31,7 @@ static MenuAction act(uint16_t buttons)
 static Config config = { .host = "192.168.1.100", .app = "Desktop", .width = 1920, .height = 1080, .fps = 60,
                          .bitrate_kbps = 35000, .codec = CODEC_MPEG2, .decode = true, .draw = true,
                          .audio_packet_ms = 20, .packet_size = 1392, .slices = 24, .airplay = true,
-                         .airplay_width = 1440, .airplay_height = 1080, .airplay_fps = 60, .look = LOOK_FRESH };
+                         .airplay_width = 1440, .airplay_height = 1080, .airplay_fps = 60 };
 
 /* The menu up and past its startup animation, which takes the first press whatever it is. */
 static void open(bool notices)

@@ -533,8 +533,6 @@ static void draw_picture(uint32_t width, uint32_t height, uint32_t target_width,
         draw_progress(width, height, config, SESSION_STEP_PICTURE, T("Waiting for the first frame from the PC\xE2\x80\xA6"));
         return;
     }
-    if (!ui_fresh())
-        return;
     if (!since)
         since = gfx_frame();
     const uint32_t age = gfx_frame() - since;
@@ -669,14 +667,12 @@ static void draw_mirror(uint32_t width, uint32_t height, uint32_t target_width, 
     if (!mirror_since)
         mirror_since = gfx_frame();
     const uint32_t age = gfx_frame() - mirror_since;
-    if (ui_fresh()) {
-        if (age < OUT) {
-            ui_draw_veil(width, height, 1.0f);
-            menu_draw(width, height);
-            ui_draw_veil(width, height, (float)age / OUT);
-        } else if (age < OUT + IN) {
-            ui_draw_veil(width, height, 1.0f - (float)(age - OUT) / IN);
-        }
+    if (age < OUT) {
+        ui_draw_veil(width, height, 1.0f);
+        menu_draw(width, height);
+        ui_draw_veil(width, height, (float)age / OUT);
+    } else if (age < OUT + IN) {
+        ui_draw_veil(width, height, 1.0f - (float)(age - OUT) / IN);
     }
     draw_mirror_help(width, height, age > OUT + IN ? age - (OUT + IN) : 0);
 }

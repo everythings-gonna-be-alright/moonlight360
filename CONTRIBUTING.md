@@ -34,10 +34,12 @@ The README's *Building* section builds the app in Docker. `dev/` has the tools f
 - **The decoder** (`patches/ffmpeg-xenon-vmx128.patch`): the picture must stay bit for bit the same.
   `sh dev/vmx_test/decode.sh <clips>` has to end in `PASS`. Give times from a console, before and after:
   `verbench` compares two versions on the same clips (`dev/scripts/build-verbench.sh`).
-- **Menus and the overlay:** look at them with `sh dev/menu_preview/build.sh` and attach the pictures. Check both
-  looks, Fresh and Classic. What the buttons do goes in `tests/test_menu.c`.
-- **A new setting** needs a default, its line read and written in `core/config.c`, a row with help text in both
-  looks, and a place in `tests/test_config.c`.
+- **Menus and the overlay:** look at them with `sh dev/menu_preview/build.sh` and attach the pictures, in English
+  and in the other languages (`PREVIEW_LANG=uk`, `fr` or `es`). What the buttons do goes in `tests/test_menu.c`.
+  Text the user reads goes through `T("...")`, with its translations in `app/lang/strings.json`
+  (`python3 dev/lang/gen.py` lists what is missing).
+- **A new setting** needs a default, its line read and written in `core/config.c`, a row with help text, its
+  translations, and a place in `tests/test_config.c`.
 - **Third-party code** (`third_party/`): never changed in place alone. Every change is a file in `patches/` that a
   build script applies, and the patch must equal the submodule's diff. A change left only in your checkout
   disappears from everyone else's build without a word.

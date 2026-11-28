@@ -10,8 +10,6 @@ enum { CODEC_H264, CODEC_MPEG2, CODECS };
 /* How much the stats HUD shows while streaming. */
 enum { STATS_OFF, STATS_COMPACT, STATS_DETAILED, STATS_MODES };
 enum { CONFIG_RECENT = 4, CONFIG_PCS = 6 };
-/* How the menus are drawn: Fresh (Play, Settings and About; covers first) or Classic (five tabs and the moon). */
-enum { LOOK_FRESH, LOOK_CLASSIC, LOOKS };
 /* Where the stats HUD sits. */
 typedef enum { HUD_TOP_LEFT, HUD_TOP_RIGHT, HUD_BOTTOM_LEFT, HUD_BOTTOM_RIGHT, HUD_CORNERS } HudCorner;
 /* What, held for a second while streaming, opens the stream menu (config.c's menu_combo_buttons gives the buttons). */
@@ -78,7 +76,6 @@ typedef struct {
     int recent_id[CONFIG_RECENT];
     char recent_name[CONFIG_RECENT][64];
     bool logging;       /* write the log (moonlight360.log); off by default: each line is a write to the disk */
-    int look;           /* how the menus are drawn: LOOK_FRESH (the default) or LOOK_CLASSIC */
     bool play_moon;     /* Fresh's Play shows the moon and its sky where the app's cover goes */
     int language;       /* the menus' language, core/lang.h's Lang: LANG_AUTO follows the console's */
     bool auto_update;   /* on start, look for a newer version on GitHub and download it (update.c); off by default */

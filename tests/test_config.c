@@ -84,7 +84,6 @@ int main(void)
     c.airplay_height = 1080;
     c.airplay_fps = 30;
     c.airplay_delay_ms = 75;
-    c.look = LOOK_CLASSIC;
     c.language = 2;   /* Ukrainian */
     c.rumble = false;
     c.menu_combo = COMBO_LB_RB;
@@ -110,7 +109,6 @@ int main(void)
     CHECK_INT(d.airplay_width, 1920);
     CHECK_INT(d.airplay_fps, 30);
     CHECK_INT(d.airplay_delay_ms, 75);
-    CHECK_INT(d.look, LOOK_CLASSIC);
     CHECK_INT(d.language, 2);
     CHECK(!d.rumble);
     CHECK_INT(d.menu_combo, COMBO_LB_RB);
