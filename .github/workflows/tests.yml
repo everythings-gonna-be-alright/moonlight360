@@ -22,3 +22,15 @@ jobs:
       - run: git submodule update --init --depth 1 third_party/ffmpeg
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg x264
       - run: sh tests/decoder.sh
+  # tests/stream.sh: a real Sunshine in Docker streaming to the app's stream code on a PC playing the console.
+  stream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git submodule update --init --depth 1 third_party/ffmpeg third_party/xsdk third_party/opus third_party/expat \
+            third_party/mbedtls-xenon third_party/moonlight-tv
+          git -C third_party/mbedtls-xenon submodule update --init --depth 1
+          git -C third_party/moonlight-tv submodule update --init --recursive --depth 1 core/moonlight-common-c
+      - run: sh tests/stream.sh 15

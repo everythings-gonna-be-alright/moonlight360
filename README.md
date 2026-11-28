@@ -19,12 +19,12 @@ open-source [xsdk](https://github.com/xenosworks/xsdk): no Microsoft XDK involve
 - 🏆 **MPEG-2 streaming:** the format the Xbox 360 decodes best. 1080p at 60 fps with the best performance and
   picture. H.264 too.
 - 📺 **True 1080p60** on a 1080p TV, not 720p scaled up.
+- 📱 **AirPlay:** mirror an iPhone, iPad or Mac to the TV.
 - ⚡ **Low latency:** about 40 ms from PC to TV, and an estimate for the settings you pick.
 - 🖱️ **Mouse and keyboard** from the controller, for the PC's desktop and launchers.
 - 🔎 **Finds your PC** on the network, wakes it (Wake-on-LAN), shows game covers and your recent games.
 - 📊 **Stats HUD:** frame rate, latency, packet loss, CPU and GPU load.
 - 🔄 **Updates itself** from GitHub releases, if you turn that on.
-- 📱 **AirPlay:** mirror an iPhone, iPad or Mac to the TV.
 
 Not supported: HEVC, AV1 and HDR. The console is older than all three.
 
@@ -153,7 +153,9 @@ run scripts/build-app.sh      # -> build/app/dist/moonlight360.xex
 Not needed to build or use the app.
 
 - **`devlaunch` + `devserver.py`:** send builds to the console over the network and get the logs back.
-- **`tests/`:** the tests that need no console. `sh tests/run.sh` runs them on a PC, and CI on every pull request.
+- **`tests/`:** the tests that need no console, which CI runs on every pull request. `sh tests/run.sh` (seconds,
+  on a PC), `sh tests/decoder.sh` (the console's vector code under QEMU) and `sh tests/stream.sh` (a real Sunshine
+  in Docker streaming to the app's stream code).
 - **`bench/`:** `decbench`, the console benchmark behind the table above, and `verbench`, an earlier version's
   decoder against the working tree's on the same clips (`dev/scripts/build-verbench.sh`).
 - **`vmx_test/`:** checks the 360 vector code against FFmpeg's C code under QEMU, with no console.

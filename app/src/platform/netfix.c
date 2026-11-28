@@ -88,12 +88,15 @@ static int logged_options;
 
 static int log_setsockopt(int fd, int level, int name, const void *value, socklen_t length, int result)
 {
-    /* Every call, as the console's stack (Winsock numbering) may read a Linux-numbered option differently. */
+    /* Every call, as the console's stack (Winsock numbering) may read a Linux-numbered option differently. The
+     * caller's errno stays as the call left it. */
+    const int saved_errno = errno;
     if (logged_options++ < 200) {
         long shown = value && length >= sizeof(int) ? (long)*(const int *)value : -1;
         printf("[I] netfix: setsockopt(fd %d, level 0x%x, option 0x%x, value %ld, %u bytes) = %d\n", fd, level, name,
                shown, (unsigned)length, result);
     }
+    errno = saved_errno;
     return result;
 }
 
@@ -130,6 +133,9 @@ int __real_connect(int fd, const struct sockaddr *address, socklen_t length);
 int __wrap_connect(int fd, const struct sockaddr *address, socklen_t length)
 {
     int result = __real_connect(fd, address, length);
+    /* The caller reads errno next (EINPROGRESS from a non-blocking connect): the log line below must not change it.
+     * On a PC it did (getsockopt and printf both may), and every stream failed at "RTSP handshake" (tests/stream). */
+    const int saved_errno = errno;
     int type = 0;
     socklen_t type_length = sizeof type;
     getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &type_length);
@@ -139,6 +145,7 @@ int __wrap_connect(int fd, const struct sockaddr *address, socklen_t length)
         printf("[I] netfix: connect(fd %d, %s, %u.%u.%u.%u:%u) = %d\n", fd, type == SOCK_DGRAM ? "UDP" : "TCP", ip[0],
                ip[1], ip[2], ip[3], (unsigned)ntohs(in->sin_port), result);
     }
+    errno = saved_errno;
     return result;
 }
 

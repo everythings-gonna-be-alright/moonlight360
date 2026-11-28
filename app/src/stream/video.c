@@ -419,9 +419,14 @@ bool video_frame_in_gpu_memory(const AVFrame *f)
     return f->opaque == gpu_frame_tag;
 }
 
-/* Writes a decoded frame out of the CPU's cache (128-byte lines) so the GPU reads what the decoder wrote. */
+/* Writes a decoded frame out of the CPU's cache (128-byte lines) so the GPU reads what the decoder wrote. Only on
+ * the console: tests/stream builds this code for a PC, which has no GPU reading the frame. */
 static void write_out(const AVFrame *f)
 {
+#ifndef __PPC__
+    (void)f;
+    return;
+#endif
     if (!video_frame_in_gpu_memory(f))
         return;
     for (int p = 0; p < 3; p++) {
