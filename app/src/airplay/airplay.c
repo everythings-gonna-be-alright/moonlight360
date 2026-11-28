@@ -247,6 +247,15 @@ static uint64_t record_end_us;
 static int record_frames;
 static bool record_done;
 
+/* TEST ("apmodel=AppleTV2,1" in the dev server's arguments): the Apple TV model announced, to see whether a phone
+ * sends a lighter stream to an older one (2026-11-29). */
+static char test_model[32];
+
+void airplay_set_test_model(const char *model)
+{
+    snprintf(test_model, sizeof test_model, "%s", model ? model : "");
+}
+
 void airplay_set_record(int seconds)
 {
     record_seconds = seconds;
@@ -699,7 +708,7 @@ void airplay_start(const Config *settings)
     pthread_mutex_unlock(&lock);
 
     AirplayConfig config = { .name = name, .key_file = KEY_PATH, .width = offer_width, .height = offer_height,
-                             .fps = offer_fps };
+                             .fps = offer_fps, .model = test_model };
     load_id(config.mac);
     const AirplayHooks hooks = {
         .connected = on_connected, .disconnected = on_disconnected, .video_size = on_video_size,

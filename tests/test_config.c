@@ -132,6 +132,79 @@ int main(void)
     config_set_read_only(false);
     config_load(PATH, &c);
     CHECK_INT(c.width, 1600);
+    /* Saved PCs: each keeps its own game, recent games and MAC address, and comes back with them. */
+    remove(PATH);
+    config_load(PATH, &c);
+    config_use_pc(&c, "192.168.1.10", "GAMING-PC");
+    CHECK_STR(c.host, "192.168.1.10");
+    CHECK_STR(c.host_name, "GAMING-PC");
+    CHECK_STR(c.app, "Desktop");
+    snprintf(c.app, sizeof c.app, "Forza Horizon 6");
+    c.app_id = 11;
+    snprintf(c.host_mac, sizeof c.host_mac, "aa:bb:cc:dd:ee:01");
+    config_add_recent(&c, 11, "Forza Horizon 6");
+    config_use_pc(&c, "192.168.1.20", "living-room");           /* a second PC: a fresh start */
+    CHECK_STR(c.host, "192.168.1.20");
+    CHECK_STR(c.app, "Desktop");
+    CHECK_INT(c.app_id, 0);
+    CHECK_STR(c.recent_name[0], "");
+    CHECK_STR(c.host_mac, "");
+    snprintf(c.app, sizeof c.app, "Steam Big Picture");
+    config_add_recent(&c, 22, "Steam Big Picture");
+    SavedPc list[CONFIG_PCS + 1];
+    CHECK_INT(config_pcs(&c, list), 2);
+    CHECK_STR(list[0].host, "192.168.1.20");                    /* the one in use first */
+    CHECK_STR(list[1].host, "192.168.1.10");
+    CHECK_STR(list[1].name, "GAMING-PC");
+    config_use_pc(&c, "192.168.1.10", "");                      /* back to the first: all of it back */
+    CHECK_STR(c.app, "Forza Horizon 6");
+    CHECK_INT(c.app_id, 11);
+    CHECK_STR(c.recent_name[0], "Forza Horizon 6");
+    CHECK_STR(c.host_mac, "aa:bb:cc:dd:ee:01");
+    CHECK_STR(c.host_name, "GAMING-PC");                        /* "" keeps the name it had */
+    config_use_pc(&c, "192.168.1.10", "");                      /* choosing the one in use changes nothing */
+    CHECK_INT(config_pcs(&c, list), 2);
+    CHECK_STR(c.app, "Forza Horizon 6");
+    /* Through the file and back. */
+    CHECK(config_save(PATH, &c));
+    Config e;
+    config_load(PATH, &e);
+    CHECK_STR(e.host, "192.168.1.10");
+    CHECK_INT(config_pcs(&e, list), 2);
+    CHECK_STR(list[1].host, "192.168.1.20");
+    CHECK_STR(list[1].name, "living-room");
+    CHECK_STR(list[1].app, "Steam Big Picture");
+    CHECK_STR(list[1].recent_name[0], "Steam Big Picture");
+    config_use_pc(&e, "192.168.1.20", "");
+    CHECK_STR(e.app, "Steam Big Picture");
+    CHECK_INT(e.recent_id[0], 22);
+    /* Forgetting the one in use: the next saved one takes its place, then none. */
+    config_forget_pc(&e);
+    CHECK_STR(e.host, "192.168.1.10");
+    CHECK_STR(e.app, "Forza Horizon 6");
+    CHECK_INT(config_pcs(&e, list), 1);
+    config_forget_pc(&e);
+    CHECK_STR(e.host, "");
+    CHECK_STR(e.app, "Desktop");
+    CHECK_INT(config_pcs(&e, list), 0);
+    /* At most CONFIG_PCS others: the one used longest ago goes. */
+    remove(PATH);
+    config_load(PATH, &e);
+    for (int i = 1; i <= CONFIG_PCS + 2; i++) {
+        char host[32];
+        snprintf(host, sizeof host, "10.0.0.%d", i);
+        config_use_pc(&e, host, "");
+    }
+    CHECK_INT(config_pcs(&e, list), CONFIG_PCS + 1);
+    CHECK_STR(list[0].host, "10.0.0.8");
+    CHECK_STR(list[CONFIG_PCS].host, "10.0.0.2");               /* 10.0.0.1 went */
+    /* A file from before saved PCs: its one PC is the one in use, and nothing else is saved. */
+    write_file("host=192.168.1.100\napp=Desktop\nrecent1=3|Cyberpunk 2077\n");
+    config_load(PATH, &e);
+    CHECK_STR(e.host, "192.168.1.100");
+    CHECK_INT(config_pcs(&e, list), 1);
+    CHECK_STR(e.recent_name[0], "Cyberpunk 2077");
+
     remove(PATH);
     return test_result();
 }

@@ -164,6 +164,8 @@ int airplay_server_start(const AirplayConfig *config, const AirplayHooks *h)
     snprintf(mac_text, sizeof mac_text, "%02x:%02x:%02x:%02x:%02x:%02x", config->mac[0], config->mac[1],
              config->mac[2], config->mac[3], config->mac[4], config->mac[5]);
 
+    extern const char *uxplay_model;
+    uxplay_model = config->model && config->model[0] ? config->model : "AppleTV3,2";
     int error = 0;
     dnssd = dnssd_init(config->name, (int)strlen(config->name), (const char *)config->mac, 6, 0, &error);
     if (error || !dnssd) {
@@ -256,8 +258,8 @@ int airplay_server_start(const AirplayConfig *config, const AirplayHooks *h)
         airplay_server_stop();
         return -6;
     }
-    printf("[I] airplay: \"%s\" on port %u, id %s, offering %dx%d@%d, features 0x%llX\n", config->name, raop_port,
-           mac_text, config->width, config->height, config->fps,
+    printf("[I] airplay: \"%s\" on port %u, id %s, %s, offering %dx%d@%d, features 0x%llX\n", config->name, raop_port,
+           mac_text, uxplay_model, config->width, config->height, config->fps,
            (unsigned long long)dnssd_get_airplay_features(dnssd));
     return 0;
 }

@@ -7,6 +7,120 @@
 
 #include "stream/input.h"
 
+/* "pc2=host|mac|app_id|name|app" and "pc2_recent1=id|name": a saved PC other than the one in use. */
+static void read_pc(Config *c, const char *key, const char *value)
+{
+    SavedPc *pc = &c->pcs[key[2] - '1'];
+    if (!key[3]) {
+        char fields[5][64] = { "", "", "", "", "" };
+        const char *p = value;
+        for (int i = 0; i < 5 && p; i++) {
+            const char *bar = i < 4 ? strchr(p, '|') : NULL;
+            snprintf(fields[i], sizeof fields[i], "%.*s", bar ? (int)(bar - p) : (int)strlen(p), p);
+            p = bar ? bar + 1 : NULL;
+        }
+        snprintf(pc->host, sizeof pc->host, "%s", fields[0]);
+        snprintf(pc->mac, sizeof pc->mac, "%s", fields[1]);
+        pc->app_id = atoi(fields[2]);
+        snprintf(pc->name, sizeof pc->name, "%s", fields[3]);
+        snprintf(pc->app, sizeof pc->app, "%s", fields[4][0] ? fields[4] : "Desktop");
+    } else if (!strncmp(key + 3, "_recent", 7) && key[10] >= '1' && key[10] < '1' + CONFIG_RECENT && !key[11]) {
+        const char *bar = strchr(value, '|');
+        if (bar) {
+            pc->recent_id[key[10] - '1'] = atoi(value);
+            snprintf(pc->recent_name[key[10] - '1'], sizeof pc->recent_name[0], "%s", bar + 1);
+        }
+    }
+}
+
+/* The saved list tidied: no empty entries before full ones, and none the same as the PC in use or each other. */
+static void tidy_pcs(Config *c)
+{
+    int n = 0;
+    for (int i = 0; i < CONFIG_PCS; i++) {
+        bool keep = c->pcs[i].host[0] && strcmp(c->pcs[i].host, c->host) != 0;
+        for (int k = 0; k < n && keep; k++)
+            keep = strcmp(c->pcs[k].host, c->pcs[i].host) != 0;
+        if (keep)
+            c->pcs[n++] = c->pcs[i];
+    }
+    for (int i = n; i < CONFIG_PCS; i++)
+        memset(&c->pcs[i], 0, sizeof c->pcs[i]);
+}
+
+static void current_to(const Config *c, SavedPc *pc)
+{
+    memset(pc, 0, sizeof *pc);
+    snprintf(pc->host, sizeof pc->host, "%s", c->host);
+    snprintf(pc->name, sizeof pc->name, "%s", c->host_name);
+    snprintf(pc->mac, sizeof pc->mac, "%s", c->host_mac);
+    snprintf(pc->app, sizeof pc->app, "%s", c->app);
+    pc->app_id = c->app_id;
+    memcpy(pc->recent_id, c->recent_id, sizeof pc->recent_id);
+    memcpy(pc->recent_name, c->recent_name, sizeof pc->recent_name);
+}
+
+static void current_from(Config *c, const SavedPc *pc)
+{
+    snprintf(c->host, sizeof c->host, "%s", pc->host);
+    snprintf(c->host_name, sizeof c->host_name, "%s", pc->name);
+    snprintf(c->host_mac, sizeof c->host_mac, "%s", pc->mac);
+    snprintf(c->app, sizeof c->app, "%s", pc->app[0] ? pc->app : "Desktop");
+    c->app_id = pc->app_id;
+    memcpy(c->recent_id, pc->recent_id, sizeof c->recent_id);
+    memcpy(c->recent_name, pc->recent_name, sizeof c->recent_name);
+}
+
+int config_pcs(const Config *c, SavedPc *out)
+{
+    int n = 0;
+    if (c->host[0])
+        current_to(c, &out[n++]);
+    for (int i = 0; i < CONFIG_PCS && c->pcs[i].host[0]; i++)
+        if (strcmp(c->pcs[i].host, c->host) != 0)
+            out[n++] = c->pcs[i];
+    return n;
+}
+
+void config_use_pc(Config *c, const char *host, const char *name)
+{
+    if (!host || !host[0])
+        return;
+    SavedPc next = { 0 };
+    bool found = !strcmp(host, c->host);
+    if (found)
+        current_to(c, &next);
+    for (int i = 0; i < CONFIG_PCS && !found; i++)
+        if (!strcmp(c->pcs[i].host, host)) {
+            next = c->pcs[i];
+            found = true;
+        }
+    if (!found) {
+        snprintf(next.host, sizeof next.host, "%s", host);
+        snprintf(next.app, sizeof next.app, "Desktop");
+    }
+    if (name && name[0])
+        snprintf(next.name, sizeof next.name, "%s", name);
+    if (strcmp(host, c->host) != 0 && c->host[0]) {   /* the one in use goes to the front of the saved */
+        memmove(&c->pcs[1], &c->pcs[0], sizeof c->pcs[0] * (CONFIG_PCS - 1));
+        current_to(c, &c->pcs[0]);
+    }
+    current_from(c, &next);
+    tidy_pcs(c);
+}
+
+void config_forget_pc(Config *c)
+{
+    SavedPc next = { 0 };
+    tidy_pcs(c);
+    if (c->pcs[0].host[0]) {
+        next = c->pcs[0];
+        memmove(&c->pcs[0], &c->pcs[1], sizeof c->pcs[0] * (CONFIG_PCS - 1));
+        memset(&c->pcs[CONFIG_PCS - 1], 0, sizeof c->pcs[0]);
+    }
+    current_from(c, &next);
+}
+
 static char *trim(char *s)
 {
     while (isspace((unsigned char)*s))
@@ -165,6 +279,10 @@ bool config_load(const char *path, Config *c)
         }
         else if (!strcmp(key, "wake_on_lan"))
             c->wake_on_lan = atoi(value) != 0;
+        else if (!strcmp(key, "host_name"))
+            snprintf(c->host_name, sizeof c->host_name, "%s", value);
+        else if (!strncmp(key, "pc", 2) && key[2] >= '1' && key[2] < '1' + CONFIG_PCS)
+            read_pc(c, key, value);
         else if (!strcmp(key, "host_mac"))
             snprintf(c->host_mac, sizeof c->host_mac, "%s", value);
         else if (!strcmp(key, "app_id"))
@@ -208,6 +326,7 @@ bool config_load(const char *path, Config *c)
     }
     fclose(f);
     config_airplay_picture(c);
+    tidy_pcs(c);
     return c->host[0] != '\0';
 }
 
@@ -308,6 +427,18 @@ bool config_save(const char *path, const Config *c)
             c->auto_update ? 1 : 0, c->update_asked ? 1 : 0, c->seen_version);
     for (int i = 0; i < CONFIG_RECENT && c->recent_name[i][0]; i++)
         fprintf(f, "recent%d=%d|%s\n", i + 1, c->recent_id[i], c->recent_name[i]);
+    fprintf(f, "# host_name: what the PC in use calls itself. pc1-6: the other saved PCs, \"host|mac|app_id|name|app\",\n"
+               "# and their recent apps, pc1_recent1-4 \"id|name\"\n"
+               "host_name=%s\n", c->host_name);
+    for (int i = 0, n = 0; i < CONFIG_PCS; i++) {
+        const SavedPc *pc = &c->pcs[i];
+        if (!pc->host[0] || !strcmp(pc->host, c->host))
+            continue;
+        n++;
+        fprintf(f, "pc%d=%s|%s|%d|%s|%s\n", n, pc->host, pc->mac, pc->app_id, pc->name, pc->app);
+        for (int k = 0; k < CONFIG_RECENT && pc->recent_name[k][0]; k++)
+            fprintf(f, "pc%d_recent%d=%d|%s\n", n, k + 1, pc->recent_id[k], pc->recent_name[k]);
+    }
     fclose(f);
     return true;
 }

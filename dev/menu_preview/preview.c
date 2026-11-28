@@ -306,25 +306,11 @@ uint32_t xsdk_xam_keyboard(uint32_t user, const uint16_t *t, const uint16_t *d, 
     return 1;
 }
 uint32_t xsdk_xam_wait(XAM_OVERLAPPED *o, uint32_t timeout_ms, uint32_t *result) { (void)o, (void)timeout_ms, (void)result; return ERROR_SUCCESS; }
-bool config_save(const char *path, const Config *config) { (void)path, (void)config; return true; }
 /* The updater, as the shots need it: nothing looked for unless a shot says so. */
 #include "core/update.h"
 static UpdateView preview_update;
 void update_get_view(UpdateView *view) { *view = preview_update; }
 void update_start(void) {}
-const char *menu_combo_name(int combo)
-{
-    static const char *const names[] = { "Back", "Start", "Back + Start", "LB + RB" };
-    return names[combo >= 0 && combo < 4 ? combo : 0];
-}
-void config_remove_recent(Config *c, int i)
-{
-    for (int k = i; k < CONFIG_RECENT - 1; k++) {
-        c->recent_id[k] = c->recent_id[k + 1];
-        memcpy(c->recent_name[k], c->recent_name[k + 1], sizeof c->recent_name[k]);
-    }
-    c->recent_name[CONFIG_RECENT - 1][0] = 0;
-}
 
 /* The PC's apps: Sunshine's defaults and some games, with their covers (dev/menu_preview/covers); the last has
  * none, for the initial in its place. */
@@ -506,6 +492,13 @@ static void notice_shots(const char *dir)
     press(INPUT_GAMEPAD_DPAD_RIGHT);
     press(INPUT_GAMEPAD_A);
     shot_settled(dir, "fresh-19c-app-chosen", 30);
+    /* Saved PCs: the one in use, a saved one that didn't answer, and one the search found. */
+    snprintf(config.pcs[0].host, sizeof config.pcs[0].host, "192.168.1.30");
+    snprintf(config.pcs[0].name, sizeof config.pcs[0].name, "office");
+    press(INPUT_GAMEPAD_X);
+    press(INPUT_GAMEPAD_DPAD_DOWN);
+    shot_settled(dir, "fresh-20-your-pcs", 30);
+    press(INPUT_GAMEPAD_B);
 }
 
 /* The Fresh look's screens, as fresh-*.png. */
@@ -1363,6 +1356,7 @@ int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : ".";
     gfx_init();
+    config_set_read_only(true);   /* core/config.c is the app's own: the menus' saves go nowhere here */
     menu_set_notices(false);   /* the shots are of the menus; notice_shots turns them on for its own */
     if (argc > 2 && !strcmp(argv[2], "connect")) {
         /* Fresh's connecting screen in motion: a step every 50 frames; every 2nd frame as connect-NNNN.png. */

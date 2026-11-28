@@ -37,6 +37,7 @@ static Config config = { .host = "192.168.1.100", .app = "Desktop", .width = 192
 static void open(bool notices)
 {
     gfx_init();
+    config_set_read_only(true);   /* the menu saves as it goes: never into a file here */
     menu_set_notices(notices);
     menu_open(&config, "moonlight.ini");
     act(INPUT_GAMEPAD_B);
@@ -128,6 +129,33 @@ int main(int argc, char **argv)
         act(0);
         CHECK_INT(act(INPUT_GAMEPAD_A), MENU_CONNECT);
         CHECK_STR(config.seen_version, "");
+    } else if (!strcmp(scenario, "switch_pc")) {
+        /* Saved PCs: the finder lists the one in use, then the saved one, then the one the search found. Choosing
+         * the saved one brings back its game; choosing the found one starts it fresh, with its name. */
+        snprintf(config.seen_version, sizeof config.seen_version, "%s", APP_VERSION);
+        snprintf(config.app, sizeof config.app, "Forza Horizon 6");
+        snprintf(config.pcs[0].host, sizeof config.pcs[0].host, "192.168.1.30");
+        snprintf(config.pcs[0].name, sizeof config.pcs[0].name, "office");
+        snprintf(config.pcs[0].app, sizeof config.pcs[0].app, "Steam Big Picture");
+        open(false);
+        act(INPUT_GAMEPAD_X);                                    /* Change PC */
+        act(INPUT_GAMEPAD_DPAD_DOWN);
+        act(INPUT_GAMEPAD_A);                                    /* office */
+        CHECK_STR(config.host, "192.168.1.30");
+        CHECK_STR(config.app, "Steam Big Picture");
+        CHECK_STR(config.host_name, "office");
+        CHECK_STR(config.pcs[0].host, "192.168.1.100");          /* the one before kept, with its game */
+        CHECK_STR(config.pcs[0].app, "Forza Horizon 6");
+        act(INPUT_GAMEPAD_X);
+        act(INPUT_GAMEPAD_DPAD_DOWN);
+        act(INPUT_GAMEPAD_DPAD_DOWN);
+        act(INPUT_GAMEPAD_A);                                    /* living-room, found by the search */
+        CHECK_STR(config.host, "192.168.1.57");
+        CHECK_STR(config.host_name, "living-room");
+        CHECK_STR(config.app, "Desktop");
+        SavedPc list[CONFIG_PCS + 1];
+        CHECK_INT(config_pcs(&config, list), 3);
+        CHECK_INT(act(INPUT_GAMEPAD_A), MENU_CONNECT);          /* on Start streaming, to the new PC */
     } else if (!strcmp(scenario, "exit")) {
         snprintf(config.seen_version, sizeof config.seen_version, "%s", APP_VERSION);
         open(false);

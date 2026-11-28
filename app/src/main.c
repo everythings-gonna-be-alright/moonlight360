@@ -849,6 +849,12 @@ int main(void)
     const uint64_t started_ms = now_ms();
     bool update_looked = false, update_chosen = false;
     airplay_set_record(arg_int(devreturn_args(), "aprecord", 0));   /* TEST: decbench's airplay mode */
+    const char *apmodel = strstr(devreturn_args(), "apmodel=");   /* TEST: the Apple TV model announced */
+    if (apmodel) {
+        char model[32];
+        snprintf(model, sizeof model, "%.*s", (int)strcspn(apmodel + 8, " "), apmodel + 8);
+        airplay_set_test_model(model);
+    }
     airplay_set_debug_buffer(arg_int(devreturn_args(), "apdebug", 0));   /* DEBUG: network apart from decoder */
     /* An automatic test, or "log=1" in the dev server's arguments, logs whatever the setting says. */
     log_forced = autotest.on || arg_int(devreturn_args(), "log", 0) != 0;

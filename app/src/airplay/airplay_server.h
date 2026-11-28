@@ -28,6 +28,7 @@ typedef struct {
     uint8_t mac[6];           /* the receiver's ID; the same one every time, or senders see a new device */
     const char *key_file;     /* where the receiver's Ed25519 key is kept ("" to derive it from mac) */
     int width, height, fps;   /* the screen the sender is told about */
+    const char *model;        /* the Apple TV model announced, "AppleTV3,2" if NULL (TEST: apmodel=) */
 } AirplayConfig;
 
 /* Starts the server and announces it on the LAN. 0, or a negative error. */

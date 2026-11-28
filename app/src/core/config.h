@@ -9,7 +9,7 @@ enum { CODEC_H264, CODEC_MPEG2, CODECS };
 
 /* How much the stats HUD shows while streaming. */
 enum { STATS_OFF, STATS_COMPACT, STATS_DETAILED, STATS_MODES };
-enum { CONFIG_RECENT = 4 };
+enum { CONFIG_RECENT = 4, CONFIG_PCS = 6 };
 /* How the menus are drawn: Fresh (Play, Settings and About; covers first) or Classic (five tabs and the moon). */
 enum { LOOK_FRESH, LOOK_CLASSIC, LOOKS };
 /* Where the stats HUD sits. */
@@ -20,8 +20,22 @@ typedef enum { COMBO_BACK, COMBO_START, COMBO_BACK_START, COMBO_LB_RB, MENU_COMB
 /* How big the stats HUD is: 70%, 80% and 100% of the size it's laid out at (ui.c). */
 typedef enum { HUD_SMALL, HUD_MEDIUM, HUD_LARGE, HUD_SIZES } HudSize;
 
+/* A PC the console has streamed from or was pointed at, kept with what goes with it. */
 typedef struct {
+    char host[64];      /* its address; "" ends a list */
+    char name[64];      /* what it calls itself, from the search; "" if it was typed in */
+    char mac[18];
+    char app[64];
+    int app_id;
+    int recent_id[CONFIG_RECENT];
+    char recent_name[CONFIG_RECENT][64];
+} SavedPc;
+
+typedef struct {
+    /* The PC in use and what goes with it (host to recent_name, below): the rest of the app reads these. The other
+     * saved PCs wait in pcs; config_use_pc swaps one in. */
     char host[64];      /* host PC's IP address */
+    char host_name[64]; /* what it calls itself, "" if unknown */
     char app[64];       /* app to launch, as named in Sunshine ("Desktop") */
     int width, height;  /* stream resolution */
     int fps;
@@ -69,6 +83,7 @@ typedef struct {
     bool auto_update;   /* on start, look for a newer version on GitHub and download it (update.c); off by default */
     bool update_asked;  /* What's new has offered Automatic updates once: it doesn't ask again */
     char seen_version[16];   /* the version whose What's new was shown ("" never): another one shows its own */
+    SavedPc pcs[CONFIG_PCS]; /* the other saved PCs, the one in use left out; empty hosts at the end */
 } Config;
 
 /* Reads the file into config (defaults for anything missing). Returns whether a host is set. */
@@ -79,6 +94,15 @@ void config_airplay_picture(Config *c);
 /* While on, config_save writes nothing: an automatic test changes settings for its run only. */
 void config_set_read_only(bool on);
 bool config_save(const char *path, const Config *config);
+
+/* Every saved PC, the one in use first: into out (CONFIG_PCS + 1 at most), the count returned. */
+int config_pcs(const Config *config, SavedPc *out);
+/* Makes host the PC in use: the one in use now is kept among the saved, and host comes back with its app and
+ * recent apps if it was saved, or new (Desktop, nothing recent). name, if not "", is what it calls itself. The
+ * oldest saved PC goes when there are more than CONFIG_PCS others. */
+void config_use_pc(Config *config, const char *host, const char *name);
+/* Forgets the PC in use; the next saved one, if any, takes its place. */
+void config_forget_pc(Config *config);
 
 /* Puts the app (id, name) at the front of config's recent apps, dropping it from further back and the oldest. */
 void config_add_recent(Config *config, int id, const char *name);

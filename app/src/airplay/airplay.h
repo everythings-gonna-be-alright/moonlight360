@@ -50,6 +50,8 @@ void airplay_disconnect(void);
 void airplay_get_view(AirplayView *view);
 /* TEST: record this many seconds of the phone's landscape stream to airplay_record.log (0: none; removes an old one). */
 void airplay_set_record(int seconds);
+/* TEST: the Apple TV model the receiver announces ("" for its own, AppleTV3,2). */
+void airplay_set_test_model(const char *model);
 /* DEBUG: hold the phone's frames this many ms before decoding, read the network freely (0: normal). */
 void airplay_set_debug_buffer(int ms);
 bool airplay_mirroring(void);

@@ -335,7 +335,7 @@ static void f_header(int place, bool pc)
     }
     /* Which PC: its address, and X to change it. */
     char line[64];
-    gfx_fit(line, sizeof line, config->host, 22);
+    gfx_fit(line, sizeof line, config->host_name[0] ? config->host_name : config->host, 22);
     const int32_t tw = f_small_width(line), cw = 14 + tw + 10 + 28 + 6;
     const float bx = (float)(THEME_RIGHT - cw);
     gfx_rect(bx, (float)cy - 18.0f, (float)cw, 36.0f, 18.0f, F_BORDER);
@@ -634,8 +634,9 @@ static const char *const f_section_about[FRESH_TABS] = {
     NULL,
 };
 
-/* Forget this PC (Settings, PC): A held this long, then the PC's address, its MAC, the app and the recent apps go,
- * and Play welcomes as on the first run. The console's pairing keys stay: they're the console's, for any PC. */
+/* Forget this PC (Settings, PC): A held this long, then the PC's address, its MAC, the app and the recent apps go.
+ * The next saved PC takes its place, or with none Play welcomes as on the first run. The console's pairing keys
+ * stay: they're the console's, for any PC. */
 enum { F_FORGET_FRAMES = 60 };
 static bool f_forget_holding;
 static uint32_t f_forget_from;
@@ -643,16 +644,15 @@ static uint32_t f_forget_from;
 static void f_forget_pc(void)
 {
     printf("[I] menu: forgetting the PC %s\n", config->host);
-    config->host[0] = 0;
-    config->host_mac[0] = 0;
-    snprintf(config->app, sizeof config->app, "Desktop");
-    config->app_id = 0;
-    for (int i = 0; i < CONFIG_RECENT; i++) {
-        config->recent_id[i] = 0;
-        config->recent_name[i][0] = 0;
-    }
+    config_forget_pc(config);
     save();
-    menu_set_message(NULL);
+    if (config->host[0]) {
+        char text[160];
+        snprintf(text, sizeof text, "Forgotten. Now on %s.", config->host_name[0] ? config->host_name : config->host);
+        menu_set_message(text);
+    } else {
+        menu_set_message(NULL);
+    }
     tab = TAB_PLAY;
     f_row = F_ROW_BUTTON;
     f_in_rail = true;

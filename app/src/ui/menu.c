@@ -513,7 +513,7 @@ static bool poll_keyboard(void)
         while (n && s[n - 1] == ' ')
             s[--n] = 0;
         if (keyboard_item == ITEM_HOST) {
-            snprintf(config->host, sizeof config->host, "%s", s);
+            config_use_pc(config, s, "");   /* saved, or back with its games if it was */
             if (config->host[0])
                 select_item(ITEM_CONNECT);
         } else if (keyboard_item == ITEM_AIRPLAY_NAME) {
@@ -659,6 +659,46 @@ static void update_picker(const InputState *input)
 static bool finder_open;
 static int finder_selected;
 
+/* The finder's rows: the saved PCs, the one in use first, then the PCs the search found that aren't saved; "Type an
+ * address" comes after them all. */
+typedef struct {
+    char address[64], name[64];
+    bool saved, found, current;
+} FinderRow;
+enum { FINDER_ROWS = CONFIG_PCS + 1 + 16 };
+
+static int finder_rows(FinderRow *rows)
+{
+    SavedPc saved[CONFIG_PCS + 1];
+    const int n_saved = config_pcs(config, saved);
+    int n = 0;
+    for (int i = 0; i < n_saved; i++) {
+        rows[n] = (FinderRow){ .saved = true, .current = i == 0 && !strcmp(saved[i].host, config->host) };
+        snprintf(rows[n].address, sizeof rows[n].address, "%s", saved[i].host);
+        snprintf(rows[n].name, sizeof rows[n].name, "%s", saved[i].name);
+        n++;
+    }
+    for (int i = 0; i < discover_count() && n < FINDER_ROWS; i++) {
+        char address[16], name[64];
+        discover_get(i, address, sizeof address, name, sizeof name);
+        int at = -1;
+        for (int k = 0; k < n_saved && at < 0; k++)
+            if (!strcmp(rows[k].address, address))
+                at = k;
+        if (at >= 0) {   /* a saved PC that answered: it's on, and its name may be news */
+            rows[at].found = true;
+            if (!rows[at].name[0])
+                snprintf(rows[at].name, sizeof rows[at].name, "%s", name);
+            continue;
+        }
+        rows[n] = (FinderRow){ .found = true };
+        snprintf(rows[n].address, sizeof rows[n].address, "%s", address);
+        snprintf(rows[n].name, sizeof rows[n].name, "%s", name);
+        n++;
+    }
+    return n;
+}
+
 static void open_finder(void)
 {
     finder_open = true;
@@ -671,7 +711,8 @@ static void update_finder(const InputState *input)
     uint32_t pad;
     const uint16_t p = pressed_buttons(input, &pad);
     const uint16_t nav = navigation(input);
-    const int rows = discover_count() + 1;   /* the PCs found, then "Type an address" */
+    static FinderRow list[FINDER_ROWS];
+    const int rows = finder_rows(list) + 1;   /* the PCs, then "Type an address" */
     if (p & INPUT_GAMEPAD_B) {
         finder_open = false;
         uisound_play(UISOUND_BACK);
@@ -702,9 +743,7 @@ static void update_finder(const InputState *input)
     }
     if (p & (INPUT_GAMEPAD_A | INPUT_GAMEPAD_START)) {
         uisound_play(UISOUND_SELECT);
-        char address[16], name[64];
-        discover_get(finder_selected, address, sizeof address, name, sizeof name);
-        snprintf(config->host, sizeof config->host, "%s", address);
+        config_use_pc(config, list[finder_selected].address, list[finder_selected].name);
         save();
         discover_stop();
         finder_open = false;
@@ -1165,7 +1204,8 @@ static void item_help(int item, const char **help, const char **warning)
                                 : "Enter the IP address of the PC running Sunshine or Apollo to begin.";
         break;
     case ITEM_HOST:
-        *help = "The PC running Sunshine or Apollo. A searches the network for it, or lets you type its address.";
+        *help = "The PC running Sunshine or Apollo. A shows your saved PCs to switch between, searches the network "
+                "for more, or lets you type an address. Each PC keeps its own games.";
         break;
     case ITEM_APP:
         *help = "The app to start on the PC. A picks one from the PC's list, X types a name.";
@@ -1357,8 +1397,8 @@ static void item_help(int item, const char **help, const char **warning)
     case ITEM_FORGET:
         *help = config->host[0]
                     ? "Removes this PC from Moonlight: its address, its address for waking it and the recent apps. "
-                      "Hold A for a second. The PC still lists the console as paired (Sunshine's web UI, Clients), "
-                      "where it can be removed too."
+                      "Hold A for a second. Another saved PC, if there is one, takes its place. The PC still lists the "
+                      "console as paired (Sunshine's web UI, Clients), where it can be removed too."
                     : "No PC is set: Play finds one.";
         break;
     case ITEM_PLAY_PICTURE:
@@ -2221,18 +2261,23 @@ static void draw_finder(void)
 {
     char line[96];
     const int32_t x = CONTENT_X + 16;
-    gfx_text(x, CONTENT_Y, 2, THEME_TEXT, "Find your PC");
-    gfx_text(x + gfx_text_width("Find your PC", 2) + 20, CONTENT_Y + 14, 1, THEME_TEXT_3,
-             "PCs running Sunshine or Apollo on your network");
+    const char *title = config->host[0] ? "Your PCs" : "Find your PC";
+    gfx_text(x, CONTENT_Y, 2, THEME_TEXT, title);
+    gfx_text(x + gfx_text_width(title, 2) + 20, CONTENT_Y + 14, 1, THEME_TEXT_3,
+             "Saved, and running Sunshine or Apollo on your network");
     int tried, total;
     discover_progress(&tried, &total);
     const bool running = discover_running();
-    const int n = discover_count();
+    static FinderRow list[FINDER_ROWS];
+    const int n = finder_rows(list);
     if (running) {
         snprintf(line, sizeof line, "Searching\xE2\x80\xA6 %d%%", tried * 100 / (total ? total : 1));
         gfx_spinner(CONTENT_RIGHT - 34.0f - gfx_text_width(line, 1), CONTENT_Y + 24.0f, 9.0f, THEME_ACCENT);
     } else {
-        snprintf(line, sizeof line, n == 1 ? "1 PC found" : "%d PCs found", n);
+        int found = 0;
+        for (int i = 0; i < n; i++)
+            found += list[i].found;
+        snprintf(line, sizeof line, found == 1 ? "1 PC answered" : "%d PCs answered", found);
     }
     gfx_text_right(CONTENT_RIGHT - 16, CONTENT_Y + 14, 1, THEME_TEXT_3, line);
 
@@ -2250,17 +2295,21 @@ static void draw_finder(void)
             gfx_text(LABEL_X, ty, 2, on ? THEME_TEXT : THEME_TEXT_2, "Type an address");
             continue;
         }
-        char address[16], name[64];
-        discover_get(i, address, sizeof address, name, sizeof name);
-        gfx_fit(line, sizeof line, name, 30);
+        const FinderRow *r = &list[i];
+        gfx_fit(line, sizeof line, r->name[0] ? r->name : r->address, 30);
         gfx_text(LABEL_X, ty, 2, on ? THEME_TEXT : THEME_TEXT_2, line);
-        const bool current = !strcmp(address, config->host);
-        gfx_text_right(CONTENT_RIGHT - 24, ty + 10, 1, current ? THEME_GOOD : THEME_TEXT_3,
-                       current ? "Current" : address);
-        if (current)
-            gfx_text_right(CONTENT_RIGHT - 24 - gfx_text_width("Current", 1) - 16, ty + 10, 1, THEME_TEXT_3, address);
+        /* On the right: in use, saved and on (it answered), or saved and not heard from; then its address. */
+        const char *state = r->current ? "In use" : r->saved && r->found ? "Saved, on" : r->saved ? "Saved" : "";
+        const uint32_t ink = r->current || (r->saved && r->found) ? THEME_GOOD : THEME_TEXT_3;
+        int32_t right = CONTENT_RIGHT - 24;
+        if (r->name[0]) {
+            gfx_text_right(right, ty + 10, 1, THEME_TEXT_3, r->address);
+            right -= gfx_text_width(r->address, 1) + 16;
+        }
+        if (state[0])
+            gfx_text_right(right, ty + 10, 1, ink, state);
     }
-    if (!running && n == 0)
+    if (!running && n == 0)   /* nothing saved, and nothing answered */
         gfx_text(x, (int32_t)(top + ROW_H) + 24, 1, THEME_TEXT_3,
                  "No PC answered. Is Sunshine running on the PC, on the same network as the console? "
                  "Y searches again.");
