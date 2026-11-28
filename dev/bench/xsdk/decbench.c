@@ -253,12 +253,16 @@ static const Pass thread_passes[] = {
  * threads' time (decoding, blocked on the picture before, waiting for a frame), for six workers and for three with a
  * core each; and one thread with the decoder timing its own parts: CABAC's macroblock headers apart from its
  * coefficients, with the bytes of the stream each reads. */
+/* The decoder as the app runs it today: h264_mb.c's ff_xenon_tune default (2026-11-29). */
+#define APP_TUNE (8 | 32 | 64 | 128 | 768 | 1024 | 2048 | 4096 | 0x400000 | 0x2000000 | 0x4000000 | 0x8000000 | \
+                  0x10000000)
 static const Pass profile_passes[] = {
-    { "6 frame threads (the app)", RECORDED, FRAMES(6), .tune = NOW, APP_NOW, .plain = true },
-    { "6 frame thr, waits timed", RECORDED, FRAMES(6), .tune = NOW, APP_NOW, .plain = true, .waits = true },
-    { "3: hw 0,2,4, waits timed", RECORDED, FRAMES_ON(3, 0, 2, 4), .tune = NOW, APP_NOW, .plain = true, .waits = true },
-    { "1 thr", RECORDED, ONE, .tune = NOW, APP_NOW, .plain = true },
-    { "PROFILE, 1 thr", RECORDED, ONE, .prof = true, .tune = NOW, APP_NOW, .plain = true },
+    { "6 frame threads (the app)", RECORDED, FRAMES(6), .tune = APP_TUNE, APP_NOW, .plain = true },
+    { "6 frame thr, waits timed", RECORDED, FRAMES(6), .tune = APP_TUNE, APP_NOW, .plain = true, .waits = true },
+    { "3: hw 0,2,4, waits timed", RECORDED, FRAMES_ON(3, 0, 2, 4), .tune = APP_TUNE, APP_NOW, .plain = true, .waits = true },
+    { "1 thr", RECORDED, ONE, .tune = APP_TUNE, APP_NOW, .plain = true },
+    { "PROFILE, 1 thr", RECORDED, ONE, .prof = true, .tune = APP_TUNE, APP_NOW, .plain = true },
+    { "PROFILE, 1 thr, 1080p CABAC", 1 /* CABAC 11.6 */, ONE, .prof = true, .tune = APP_TUNE, APP_NOW, .plain = true },
 };
 
 /* "airplay blocked", 2026-11-26: the fifth of the six workers' time spent blocked on the picture before (profile
@@ -1075,6 +1079,24 @@ COST_LOOP(cost_load_lha, "lha %[t],0(%[mem])")
 COST_LOOP(cost_store_load_apart, "stw %[acc],0(%[mem])\nlwz %[t],64(%[mem])")
 COST_LOOP(cost_store_load_same, "stw %[acc],0(%[mem])\nlwz %[t],0(%[mem])")
 COST_LOOP(cost_multiply, "mullw %[t],%[acc],%[k]")
+#define SAME10(x) x "\n" x "\n" x "\n" x "\n" x "\n" x "\n" x "\n" x "\n" x "\n" x
+/* CABAC's context bytes, 2026-11-29: a byte stored, then a load near it. Does the CPU wait only for the same bytes,
+ * or for anything in the same word, doubleword, 16 bytes, line, or 4 KB apart (the low address bits alone)? The
+ * significance map stores context n and loads n + 1 at once, bin after bin. */
+COST_LOOP(cost_stb_lbz_same, "stb %[acc],0(%[mem])\nlbz %[t],0(%[mem])")
+COST_LOOP(cost_stb_lbz_next, "stb %[acc],0(%[mem])\nlbz %[t],1(%[mem])")
+COST_LOOP(cost_stb_lbz_word2, "stb %[acc],0(%[mem])\nlbz %[t],4(%[mem])")
+COST_LOOP(cost_stb_lbz_dword2, "stb %[acc],0(%[mem])\nlbz %[t],8(%[mem])")
+COST_LOOP(cost_stb_lbz_16, "stb %[acc],0(%[mem])\nlbz %[t],16(%[mem])")
+COST_LOOP(cost_stb_lbz_64, "stb %[acc],0(%[mem])\nlbz %[t],64(%[mem])")
+COST_LOOP(cost_stb_lbz_4k, "stb %[acc],0(%[mem])\nlbz %[t],4096(%[mem])")
+COST_LOOP(cost_stb_lbz_4k1, "stb %[acc],0(%[mem])\nlbz %[t],4097(%[mem])")
+/* The same, with work between (as a bin's arithmetic sits between its store and the next bin's load): how far
+ * apart they must be for the wait to go. */
+COST_LOOP(cost_stb_10_lbz_next, "stb %[acc],0(%[mem])\n" SAME10("addi %[t],%[t],1") "\nlbz %[t],1(%[mem])")
+COST_LOOP(cost_stb_30_lbz_next, "stb %[acc],0(%[mem])\n" SAME10("addi %[t],%[t],1") "\n" SAME10("addi %[t],%[t],1") "\n"
+          SAME10("addi %[t],%[t],1") "\nlbz %[t],1(%[mem])")
+COST_LOOP(cost_ten_adds, SAME10("addi %[t],%[t],1"))
 /* The vector code's instructions: loads and stores, the shuffles around an unaligned load, a store of one word of
  * a vector, and the cache hints. */
 COST_LOOP(cost_lvx, "lvx 0,0,%[mem]")
@@ -1242,6 +1264,45 @@ static void mpeg2_costs(void)
         if (kind == 3)
             printf(", shortcut %5.0f", cycles[2]);
         printf("\n");
+    }
+    printf("\n");
+    fflush(stdout);
+}
+
+/* A byte stored, then a load near it (the loops above): what CABAC's context updates may cost. */
+static void store_load_costs(void)
+{
+    static uint8_t memory[8192] __attribute__((aligned(4096)));
+    static const struct {
+        const char *name;
+        uint32_t (*fn)(uint32_t, uint32_t *, uint32_t);
+    } loops[] = {
+        { "add (the loop itself)", cost_add },
+        { "stb, lbz the same byte", cost_stb_lbz_same },
+        { "stb, lbz the next byte", cost_stb_lbz_next },
+        { "stb, lbz 4 on (next word)", cost_stb_lbz_word2 },
+        { "stb, lbz 8 on (next dword)", cost_stb_lbz_dword2 },
+        { "stb, lbz 16 on", cost_stb_lbz_16 },
+        { "stb, lbz 64 on (same line)", cost_stb_lbz_64 },
+        { "stb, lbz 4096 on", cost_stb_lbz_4k },
+        { "stb, lbz 4097 on", cost_stb_lbz_4k1 },
+        { "ten adds", cost_ten_adds },
+        { "stb, 10 adds, lbz next", cost_stb_10_lbz_next },
+        { "stb, 30 adds, lbz next", cost_stb_30_lbz_next },
+    };
+    enum { N = 20000000 };
+    xsdk_thread_move(2);
+    printf("A byte stored, then a load near it, in a loop of %d (cycles a turn at 3.2 GHz):\n", N);
+    double base = 0;
+    for (unsigned i = 0; i < sizeof loops / sizeof loops[0]; i++) {
+        loops[i].fn(N / 10, (uint32_t *)memory, 3);
+        const uint64_t t0 = now_us();
+        const uint32_t result = loops[i].fn(N, (uint32_t *)memory, 3);
+        const double cycles = (double)(now_us() - t0) * 3200.0 / N;
+        if (!i)
+            base = cycles;
+        printf("  %-30s %6.1f cycles a turn (%+6.1f on the add loop)  [%08x]\n", loops[i].name, cycles, cycles - base,
+               (unsigned)result);
     }
     printf("\n");
     fflush(stdout);
@@ -1775,7 +1836,7 @@ int main(void)
             else if (loaded && strstr(devreturn_args(), "blocked"))
                 run_passes("AirPlay: the workers' time blocked on the picture before", blocked_passes,
                            (int)(sizeof blocked_passes / sizeof blocked_passes[0]));
-            else if (loaded && strstr(devreturn_args(), "profile"))
+            else if (loaded && strstr(devreturn_args(), "profile") && (store_load_costs(), true))
                 run_passes("AirPlay: where the workers' time and CABAC's go", profile_passes,
                            (int)(sizeof profile_passes / sizeof profile_passes[0]));
             else if (loaded && strstr(devreturn_args(), "threads"))
