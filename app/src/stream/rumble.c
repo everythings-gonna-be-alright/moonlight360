@@ -10,14 +10,16 @@ static struct {
     RumbleSet set;
     int limit;
     bool muted;
-    unsigned passed;
+    unsigned passed, refusals, given_up;
     uint64_t passed_us;   /* when the limit last let a command through */
     int next;             /* the pad the limit serves first next time */
     struct {
         Speeds wanted, told;
         uint64_t asked_us;    /* when the host last asked anything of the pad */
         uint64_t tried_us;    /* when the pad was last told, or refused */
-        uint64_t refused_us;  /* when it first refused what is wanted now; 0 if it hasn't */
+        bool pending;         /* wanted is still to be told it */
+        int refused;          /* times it has refused that so far */
+        bool unknown;         /* given up on: what it is doing may not be what it was last told */
         int repeats;          /* times left to tell it the same again */
     } pad[RUMBLE_PADS];
 } r;
@@ -32,22 +34,29 @@ static bool still(Speeds s)
     return !s.low && !s.high;
 }
 
-/* Tells the pad what is wanted of it, if it hasn't been told. Returns whether it was. */
+/* Tells the pad what is wanted of it, if that is still to be done. Returns whether the pad took it. */
 static bool tell(int i, uint64_t now)
 {
-    const Speeds v = r.pad[i].wanted;
-    if (same(r.pad[i].told, v))
+    if (!r.pad[i].pending)
         return false;
+    const Speeds v = r.pad[i].wanted;
     const uint32_t result = r.set(i, v.low, v.high);
     r.pad[i].tried_us = now;
     if (result != RUMBLE_TOLD && result != RUMBLE_NO_PAD) {
-        if (!r.pad[i].refused_us)
-            r.pad[i].refused_us = now;
-        if (now - r.pad[i].refused_us < RUMBLE_GIVE_UP_US)
-            return false;   /* rumble_tick tries again */
+        r.refusals++;
+        if (++r.pad[i].refused > RUMBLE_RETRIES) {
+            /* Given up on. What the pad does now may not be what was asked: the next thing asked of it is told
+             * it even if it is the same again. */
+            r.given_up++;
+            r.pad[i].pending = false;
+            r.pad[i].unknown = true;
+            r.pad[i].refused = 0;
+        }
+        return false;   /* rumble_tick tries again, while it is pending */
     }
     r.pad[i].told = v;
-    r.pad[i].refused_us = 0;
+    r.pad[i].pending = r.pad[i].unknown = false;
+    r.pad[i].refused = 0;
     /* Told again shortly, unless there is no pad or each command is one too many (a limit). */
     r.pad[i].repeats = result == RUMBLE_TOLD && r.limit == RUMBLE_ALL ? RUMBLE_REPEATS : 0;
     r.passed++;
@@ -57,7 +66,10 @@ static bool tell(int i, uint64_t now)
 static void want(int i, Speeds v)
 {
     r.pad[i].wanted = v;
-    r.pad[i].refused_us = 0;
+    r.pad[i].refused = 0;
+    r.pad[i].pending = r.pad[i].unknown || !same(r.pad[i].told, v);
+    if (r.pad[i].pending)
+        r.pad[i].repeats = 0;
 }
 
 void rumble_init(RumbleSet set)
@@ -70,6 +82,16 @@ void rumble_init(RumbleSet set)
 unsigned rumble_passed(void)
 {
     return r.passed;
+}
+
+unsigned rumble_refusals(void)
+{
+    return r.refusals;
+}
+
+unsigned rumble_given_up(void)
+{
+    return r.given_up;
 }
 
 void rumble_stop(uint64_t now)
@@ -115,7 +137,7 @@ unsigned rumble_tick(uint64_t now)
             want(i, (Speeds){ 0, 0 });
             timed_out |= 1u << i;
         }
-        if (same(r.pad[i].told, r.pad[i].wanted)) {
+        if (!r.pad[i].pending) {
             /* Nothing new for it: the same once more, in case the pad missed it. */
             if (r.pad[i].repeats > 0 && now - r.pad[i].tried_us >= RUMBLE_REPEAT_US) {
                 r.pad[i].repeats--;
@@ -124,7 +146,7 @@ unsigned rumble_tick(uint64_t now)
             }
             continue;
         }
-        if (now - r.pad[i].tried_us < RUMBLE_RETRY_US && r.pad[i].refused_us)
+        if (r.pad[i].refused && now - r.pad[i].tried_us < ((uint64_t)RUMBLE_RETRY_US << (r.pad[i].refused - 1)))
             continue;
         /* A stop goes at once whatever the limit; anything else as often as the limit allows. */
         const bool stop = still(r.pad[i].wanted);

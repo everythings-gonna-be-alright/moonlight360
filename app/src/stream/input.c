@@ -511,8 +511,24 @@ static void rumble_enter(void)
 
 static void rumble_leave(void)
 {
+    /* What the console refused goes in the log (once a second at most): it is how a pad left shaking was found. */
+    static unsigned refusals_said, given_up_said;
+    static uint64_t said_us;
+    const unsigned refusals = rumble_refusals(), given_up = rumble_given_up();
+    const uint64_t now = now_us();
+    const bool say = (refusals != refusals_said || given_up != given_up_said) && now - said_us >= 1000000;
+    const unsigned new_refusals = refusals - refusals_said, new_given_up = given_up - given_up_said;
+    if (say) {
+        refusals_said = refusals;
+        given_up_said = given_up;
+        said_us = now;
+    }
     atomic_store(&rumbles_passed, rumble_passed());
     pthread_mutex_unlock(&rumble_lock);
+    if (say)
+        printf("[%c] input: the console refused %u rumble command%s; each is tried again up to %d times%s\n",
+               new_given_up ? 'W' : 'I', new_refusals, new_refusals == 1 ? "" : "s", RUMBLE_RETRIES,
+               new_given_up ? ", and one or more were given up on" : "");
 }
 
 void input_rumble(unsigned short controller, unsigned short low, unsigned short high)

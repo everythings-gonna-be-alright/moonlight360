@@ -3,7 +3,7 @@
 ## v0.5.1
 
 - **All apps:** after you choose a game there, the cursor is on *Start streaming*, not back on *All apps*.
-- **Vibration that got stuck now stops.** A controller sometimes kept vibrating after the game had stopped asking for it. Rumble now stops when the stream menu opens and when the stream ends, and a controller the PC has said nothing to for 10 seconds is stopped. A command the console refuses is sent again where it used to be lost.
+- **Vibration that got stuck now stops.** A controller sometimes kept vibrating after the game had stopped asking for it. Rumble now stops when the stream menu opens and when the stream ends, and a controller the PC has said nothing to for 10 seconds is stopped. A command the console refuses is sent again, up to three times, where it used to be lost.
 
 ## v0.5.0
 

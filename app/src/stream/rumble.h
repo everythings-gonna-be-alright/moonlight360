@@ -6,7 +6,7 @@
  * now and then: in a test stream that day XamInputSetState turned down the first command and, when the stream menu
  * opened, the stop, and took each when asked again 21 ms later. Its result used to go unread, so a refused "stop"
  * was lost, and a host sends rumble only when it changes: the pad shook until the game's next change. So:
- *  - a command the console refuses is tried again;
+ *  - a command the console refuses is tried again, RUMBLE_RETRIES times at most (the user's limit, 2026-11-28);
  *  - the state a burst of commands ends on is told twice more, in case the pad itself missed it (not seen yet);
  *  - rumble stops when a menu takes the controller or the stream ends, and nothing is passed on meanwhile;
  *  - a pad the host has said nothing to for RUMBLE_TIMEOUT_US is stopped. */
@@ -20,8 +20,8 @@ enum {
     RUMBLE_TOLD = 0,                    /* RumbleSet's results: the pad took it, */
     RUMBLE_NO_PAD = 0x48F,              /* there is no pad (ERROR_DEVICE_NOT_CONNECTED); anything else: refused */
     RUMBLE_TIMEOUT_US = 10 * 1000000,   /* a steady rumble a game holds longer than this is cut short too */
-    RUMBLE_RETRY_US = 20000,            /* between tries of a refused command, */
-    RUMBLE_GIVE_UP_US = 2000000,        /* and how long it is tried */
+    RUMBLE_RETRIES = 3,                 /* times a refused command is tried again, */
+    RUMBLE_RETRY_US = 20000,            /* the first this long after, each next after twice as long (20, 40, 80 ms) */
     RUMBLE_REPEATS = 2,                 /* times a burst's last state is told again, */
     RUMBLE_REPEAT_US = 150000,          /* this far apart */
 };
@@ -46,3 +46,7 @@ void rumble_stop(uint64_t now_us);
 unsigned rumble_tick(uint64_t now_us);
 /* Commands that reached a pad since rumble_init, repeats left out. */
 unsigned rumble_passed(void);
+/* Times a pad refused a command since rumble_init, and commands given up on after RUMBLE_RETRIES more refusals. A
+ * pad given up on may be doing something else than asked: whatever is asked of it next is told it, the same or not. */
+unsigned rumble_refusals(void);
+unsigned rumble_given_up(void);

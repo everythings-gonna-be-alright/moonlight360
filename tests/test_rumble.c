@@ -71,15 +71,42 @@ int main(void)
     CHECK_INT(pad.low[0], 0);              /* tried again until it took */
     CHECK_INT(pad.refusals, 0);
 
-    /* A pad that refuses for good is given up on after RUMBLE_GIVE_UP_US, not hammered for ever. */
+    CHECK_INT(pad.calls, 1 + 1 + 3);   /* the first command, the stop, and the stop three times more */
+    CHECK_INT(rumble_refusals(), 3);
+    CHECK_INT(rumble_given_up(), 0);
+
+    /* A refused command is tried again RUMBLE_RETRIES times and no more: a pad that keeps refusing isn't hammered. */
     start();
     pad.refusals = 1000000;
     rumble_command(0, 500, 0, 1000 * MS);
-    run(1000 * MS, 1000 * MS + RUMBLE_GIVE_UP_US + 500 * MS);
-    const int tries = pad.calls;
-    CHECK(tries > 10 && tries < 200);
-    run(4000 * MS, 5000 * MS);
-    CHECK_INT(pad.calls, tries);
+    run(1000 * MS, 5000 * MS);
+    CHECK_INT(pad.calls, 1 + RUMBLE_RETRIES);
+    CHECK_INT(rumble_given_up(), 1);
+    /* The tries come 20, 40 and 80 ms apart: all done within 150 ms, none sooner than 20 ms after the last. */
+    start();
+    pad.refusals = 1000000;
+    rumble_command(0, 500, 0, 1000 * MS);
+    CHECK_INT(pad.calls, 1);
+    run(1000 * MS, 1018 * MS);
+    CHECK_INT(pad.calls, 1);
+    run(1020 * MS, 1058 * MS);
+    CHECK_INT(pad.calls, 2);
+    run(1060 * MS, 1138 * MS);
+    CHECK_INT(pad.calls, 3);
+    run(1140 * MS, 1150 * MS);
+    CHECK_INT(pad.calls, 4);
+
+    /* A stop given up on leaves the pad shaking, and that is known: the next stop is tried afresh, though the pad
+     * was "told" to stop already, and so is a command the same as the one before. */
+    start();
+    rumble_command(0, 40000, 0, 1000 * MS);
+    pad.refusals = 1 + RUMBLE_RETRIES;
+    rumble_command(0, 0, 0, 1100 * MS);
+    run(1100 * MS, 2000 * MS);
+    CHECK_INT(pad.low[0], 40000);                          /* given up: still shaking */
+    CHECK_INT(rumble_given_up(), 1);
+    rumble_set_muted(true, 3000 * MS);                     /* the stream menu opens */
+    CHECK_INT(pad.low[0], 0);
 
     /* No pad plugged in: counted as told, with no second try and nothing repeated. */
     start();
