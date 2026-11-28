@@ -1,6 +1,7 @@
 /* A stream from a real Sunshine to the app's stream code, on a PC playing the console (tests/pc/console.c):
  * pairing with its PIN, the app's launch, video decoded, sound played, the controller's input sent, the stream
- * ended and the app closed on the host; then a second stream, paired already. tests/stream.sh runs it.
+ * ended and the app closed on the host. The first stream is a new install's: MPEG-2, 1080p, 60 fps, 35 Mbit/s.
+ * Then a second, paired already, in H.264. tests/stream.sh runs it.
  *   stream_test <host> <seconds>
  * Sunshine's web API takes the PIN, as a user would type it: its login is test/test (tests/stream/host-start.sh). */
 #include <libavutil/frame.h>
@@ -98,16 +99,13 @@ int main(int argc, char **argv)
     config_load("/nonexistent/moonlight.ini", &config);   /* a new install's settings */
     snprintf(config.host, sizeof config.host, "%s", host);
     snprintf(config.app, sizeof config.app, "Desktop");
-    /* Sunshine upstream sends H.264 only; the console's best (MPEG-2) needs Sunshine with mpeg2_mode = 2. */
-    config.codec = CODEC_H264;
-    config.width = 1280;
-    config.height = 720;
-    config.fps = 60;
-    config.bitrate_kbps = 10000;
+    /* The first stream as a new install asks for it (config.c): MPEG-2 at 1080p, 60 fps, 35 Mbit/s. */
+    CHECK_INT(config.codec, CODEC_MPEG2);
+    CHECK_INT(config.height, 1080);
     input_start();
     console_pad(0, 0, 0);
 
-    printf("test: first stream: pairing, launching \"Desktop\", %d s of video\n", seconds);
+    printf("test: first stream: pairing, launching \"Desktop\", %d s of MPEG-2 at 1080p\n", seconds);
     session_start(&config);
     CHECK_INT(wait_for(SESSION_STREAMING, host, 90000), SESSION_STREAMING);
     input_set_forward(INPUT_FORWARD_LIVE);
@@ -118,9 +116,11 @@ int main(int argc, char **argv)
     console_seen(&seen);
     printf("test: %d frames of %dx%d, %.1f a second; %u sound frames played (%u silent waits); %u input events sent\n",
            w.frames, w.width, w.height, w.fps, seen.audio_frames, seen.audio_silent, input_events_sent());
-    CHECK(w.frames > seconds * 15);           /* a software encoder in a container: well under 60, but steady */
-    CHECK_INT(w.width, 1280);
-    CHECK_INT(w.height, 720);
+    CHECK(w.frames > seconds * 15);           /* a software encoder in a container: maybe under 60, but steady */
+    CHECK_INT(w.width, 1920);
+    CHECK_INT(w.height, 1080);
+    CHECK(vs.mpeg2);                          /* the host sent what was asked, not H.264 in its place */
+    CHECK_INT(vs.errors, 0);
     CHECK(seen.audio_frames > (unsigned)seconds * 100);   /* 187 a second at 48 kHz: the sound kept coming */
     CHECK(input_events_sent() > 0);           /* the stick reached the host */
     /* The stream menu: the controller leaves the game. */
@@ -136,7 +136,11 @@ int main(int argc, char **argv)
     session_stop();
     input_set_forward(INPUT_FORWARD_OFF);
 
-    printf("test: second stream: paired already, so no PIN\n");
+    printf("test: second stream: paired already, so no PIN; H.264 at 720p\n");
+    config.codec = CODEC_H264;
+    config.width = 1280;
+    config.height = 720;
+    config.bitrate_kbps = 10000;
     session_start(&config);
     SessionView v;
     bool paired_again = false;
@@ -149,8 +153,12 @@ int main(int argc, char **argv)
     CHECK(!paired_again);
     CHECK_INT(v.state, SESSION_STREAMING);
     const Watched w2 = watch(4);
-    printf("test: %d frames\n", w2.frames);
+    video_get_stats(&vs);
+    printf("test: %d frames of %dx%d, %s\n", w2.frames, w2.width, w2.height, vs.mpeg2 ? "MPEG-2" : "H.264");
     CHECK(w2.frames > 4 * 15);
+    CHECK_INT(w2.width, 1280);
+    CHECK(!vs.mpeg2);
+    CHECK_INT(vs.errors, 0);
     session_request_stop(true);
     CHECK_INT(wait_for(SESSION_ENDED, host, 30000), SESSION_ENDED);
     session_stop();

@@ -4,7 +4,8 @@
 # launches, decodes, plays the sound, sends the controller, ends the stream, and streams again paired already.
 #   sh tests/stream.sh [seconds]       Needs Docker. About 10 minutes the first time (FFmpeg and the libraries are
 #                                      built in the client), then 1.
-# What it doesn't reach: the console's own network, its GPU and its CPU's speed. MPEG-2 isn't in Sunshine upstream.
+# Streams MPEG-2 at 1080p (a new install's preset) and H.264 at 720p. What it doesn't reach: the console's own
+# network, its GPU and its CPU's speed.
 set -eu
 cd "$(dirname "$0")/.."
 SECONDS_OF_VIDEO=${1:-15}

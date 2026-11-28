@@ -22,7 +22,8 @@ jobs:
       - run: git submodule update --init --depth 1 third_party/ffmpeg
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg x264
       - run: sh tests/decoder.sh
-  # tests/stream.sh: a real Sunshine in Docker streaming to the app's stream code on a PC playing the console.
+  # tests/stream.sh: a real Sunshine in Docker (MPEG-2 and H.264) streaming to the app's stream code on a PC
+  # playing the console.
   stream:
     runs-on: ubuntu-latest
     timeout-minutes: 40
