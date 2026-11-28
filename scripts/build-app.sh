@@ -25,6 +25,8 @@ apply_patch /work/third_party/moonlight-tv/core/moonlight-common-c \
 # AirPlay's receiver on the console: playfair and byteutils on a big-endian CPU, mDNS without multicast reception,
 # no recvmsg, a non-blocking mirror socket (XAM's receive timeouts can lose data) and a check on frame sizes.
 apply_patch /work/third_party/uxplay /work/patches/uxplay-xenon.patch
+# SYSTEM_FLAGS for xsdk_add_xex (also applied by build-xsdk.sh): the title's INSECURE_SOCKETS flag.
+apply_patch /work/third_party/xsdk /work/patches/xsdk-system-flags.patch
 make -C /work/third_party/xsdk TOOLCHAIN=/opt/xsdk-gcc/bin/powerpc-xsdk-elf- build/host/libxsc.so >/dev/null
 cmake -S /work/app -B /work/build/app -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE=/work/third_party/xsdk/cmake/xsdk.cmake -DXSDK_TOOLCHAIN=/opt/xsdk-gcc \
@@ -33,6 +35,16 @@ cmake -S /work/app -B /work/build/app -G Ninja \
 touch /work/app/src/main.c /work/app/src/ui/menu.c
 cmake --build /work/build/app --target moonlight360
 ls -la /work/build/app/moonlight360.xex
+# The header's system flags must carry INSECURE_SOCKETS (0x40): an SDK without xsdk-system-flags.patch leaves it out
+# without a word, and the console then refuses the app's first socket (AirPlay never starts; 2026-11-28).
+python3 - <<'PY'
+import struct, sys
+d = open('/work/build/app/moonlight360.xex', 'rb').read(4096)
+flags = next((struct.unpack('>I', d[28 + 8 * i:32 + 8 * i])[0] for i in range(struct.unpack('>I', d[20:24])[0])
+              if struct.unpack('>I', d[24 + 8 * i:28 + 8 * i])[0] == 0x00030000), 0)
+print('system flags 0x%x' % flags)
+sys.exit(0 if flags & 0x40 else 'moonlight360.xex lacks the INSECURE_SOCKETS flag')
+PY
 # xost can drop a shader body silently, which hangs the GPU (scripts/check_shaders.py).
 python3 /work/scripts/check_shaders.py /work/build/app/moonlight360_shaders.h
 mkdir -p /work/build/app/dist

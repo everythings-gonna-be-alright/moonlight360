@@ -8,4 +8,9 @@ if ! git apply --reverse --check /work/patches/xsdk-display-1080p.patch 2>/dev/n
   git apply /work/patches/xsdk-display-1080p.patch
   echo "applied xsdk-display-1080p.patch"
 fi
+# SYSTEM_FLAGS for xsdk_add_xex: the app's INSECURE_SOCKETS flag (without it the console refuses its sockets).
+if ! git apply --reverse --check /work/patches/xsdk-system-flags.patch 2>/dev/null; then
+  git apply /work/patches/xsdk-system-flags.patch
+  echo "applied xsdk-system-flags.patch"
+fi
 make TOOLCHAIN=/opt/xsdk-gcc/bin/powerpc-xsdk-elf- -j"$(nproc)" build/libxsdk.a

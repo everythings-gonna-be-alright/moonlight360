@@ -1,0 +1,51 @@
+diff --git a/cmake/xsdk.cmake b/cmake/xsdk.cmake
+index 12fe2ce..f2f18fc 100644
+--- a/cmake/xsdk.cmake
++++ b/cmake/xsdk.cmake
+@@ -71,10 +71,11 @@ function(xsdk_add_shaders target)
+ endfunction()
+ 
+ # Packs a title's ELF into <target>.xex beside it, and lists what Xenia would skip, as the Makefile does:
+-# xsdk_add_xex(target [TITLE_ID 0x5853444B] [NAME "the name the dashboard shows"] [VERSION 1.2.300.4]). A title ID of
+-# its own keeps its saves apart from other titles'.
++# xsdk_add_xex(target [TITLE_ID 0x5853444B] [NAME "the name the dashboard shows"] [VERSION 1.2.300.4]
++# [SYSTEM_FLAGS 0x40]). A title ID of its own keeps its saves apart from other titles'. SYSTEM_FLAGS are added to the
++# default NO_FORCED_REBOOT and HANDLE_GAMEPAD_DISCONNECT.
+ function(xsdk_add_xex target)
+-	cmake_parse_arguments(PARSE_ARGV 1 XEX "" "TITLE_ID;NAME;VERSION" "")
++	cmake_parse_arguments(PARSE_ARGV 1 XEX "" "TITLE_ID;NAME;VERSION;SYSTEM_FLAGS" "")
+ 	set(options)
+ 	if(DEFINED XEX_TITLE_ID)
+ 		list(APPEND options --title-id "${XEX_TITLE_ID}")
+@@ -85,6 +86,9 @@ function(xsdk_add_xex target)
+ 	if(DEFINED XEX_VERSION)
+ 		list(APPEND options --version "${XEX_VERSION}")
+ 	endif()
++	if(DEFINED XEX_SYSTEM_FLAGS)
++		list(APPEND options --system-flags "${XEX_SYSTEM_FLAGS}")
++	endif()
+ 	# The link rule names these outside CMake's view, so a rebuilt SDK would otherwise leave the title linked to the old.
+ 	set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS
+ 		"${XSDK_ROOT}/build/libxsdk.a" "${XSDK_ROOT}/src/xsdk.ld")
+diff --git a/tools/elf2xex.py b/tools/elf2xex.py
+index e58e8df..6266fd3 100644
+--- a/tools/elf2xex.py
++++ b/tools/elf2xex.py
+@@ -395,7 +395,7 @@ def build_xex(image, runs, entry, libraries, resources, args, base, page_bytes):
+     # (xcn-bridge:toolchain/synthxex_dll_patch.py:4-8, 41-62).
+     if args.dll is None:
+         inline[HEADER_DEFAULT_STACK_SIZE] = args.stack_size
+-        inline[HEADER_SYSTEM_FLAGS] = SYSTEM_NO_FORCED_REBOOT | SYSTEM_HANDLE_GAMEPAD_DISCONNECT
++        inline[HEADER_SYSTEM_FLAGS] = SYSTEM_NO_FORCED_REBOOT | SYSTEM_HANDLE_GAMEPAD_DISCONNECT | args.system_flags
+         blocks[HEADER_TLS_INFO] = struct.pack(">IIII", TLS_SLOTS, 0, 0, 0)
+         blocks[HEADER_EXECUTION_INFO] = struct.pack(">IIIIBBBBI", 0, args.version, 0, args.title_id, 0, 0, 1, 1, 0)
+     if resources:
+@@ -451,6 +451,8 @@ def main():
+     parser.add_argument("--stack-size", type=lambda text: int(text, 0), default=1024 * 1024)
+     parser.add_argument("--title-name", help="the name the dashboard shows")
+     parser.add_argument("--version", type=parse_version, default=0, help="the title's version, as 1.2.300.4")
++    parser.add_argument("--system-flags", type=lambda text: int(text, 0), default=0,
++        help="more XEX system flags (xex2_info.h:124-153), e.g. 0x40 for INSECURE_SOCKETS")
+     parser.add_argument("--dll", type=lambda text: int(text, 0), metavar="BASE",
+         help="make a system DLL, a plugin, loaded at BASE, which no other module's image may overlap")
+     args = parser.parse_args()
