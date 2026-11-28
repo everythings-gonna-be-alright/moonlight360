@@ -20,7 +20,7 @@ static void read_pc(Config *c, const char *key, const char *value)
             p = bar ? bar + 1 : NULL;
         }
         snprintf(pc->host, sizeof pc->host, "%s", fields[0]);
-        snprintf(pc->mac, sizeof pc->mac, "%s", fields[1]);
+        snprintf(pc->mac, sizeof pc->mac, "%.17s", fields[1]);   /* "aa:bb:cc:dd:ee:ff" */
         pc->app_id = atoi(fields[2]);
         snprintf(pc->name, sizeof pc->name, "%s", fields[3]);
         snprintf(pc->app, sizeof pc->app, "%s", fields[4][0] ? fields[4] : "Desktop");

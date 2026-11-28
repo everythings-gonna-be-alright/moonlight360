@@ -674,8 +674,8 @@ static int finder_rows(FinderRow *rows)
     int n = 0;
     for (int i = 0; i < n_saved; i++) {
         rows[n] = (FinderRow){ .saved = true, .current = i == 0 && !strcmp(saved[i].host, config->host) };
-        snprintf(rows[n].address, sizeof rows[n].address, "%s", saved[i].host);
-        snprintf(rows[n].name, sizeof rows[n].name, "%s", saved[i].name);
+        snprintf(rows[n].address, sizeof rows[n].address, "%.63s", saved[i].host);
+        snprintf(rows[n].name, sizeof rows[n].name, "%.63s", saved[i].name);
         n++;
     }
     for (int i = 0; i < discover_count() && n < FINDER_ROWS; i++) {
