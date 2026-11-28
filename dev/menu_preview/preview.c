@@ -474,6 +474,9 @@ static void notice_shots(const char *dir)
     menu_set_notices(true);
     press(INPUT_GAMEPAD_A);                            /* past the startup, if this is the first menu drawn */
     shot_settled(dir, "fresh-15-whats-new", 4);        /* a version's first start */
+    snprintf(config.seen_version, sizeof config.seen_version, "0.5.0");
+    shot_settled(dir, "fresh-15b-whats-new-patch", 4); /* coming from the same 0.x: this patch's fixes alone */
+    config.seen_version[0] = 0;
     press(INPUT_GAMEPAD_A);
     shot_settled(dir, "fresh-16-updates-offer", 4);    /* then, once: Automatic updates? */
     press(INPUT_GAMEPAD_B);                            /* not now */
@@ -491,6 +494,18 @@ static void notice_shots(const char *dir)
     shot_settled(dir, "fresh-18-update-row", 20);
     preview_update = (UpdateView){ 0 };
     menu_set_notices(false);
+    /* All apps, an app chosen there: the cursor is on Start streaming after, not back on All apps. */
+    press(INPUT_GAMEPAD_B);
+    press(INPUT_GAMEPAD_LEFT_SHOULDER);
+    press(INPUT_GAMEPAD_DPAD_DOWN);
+    for (int i = 0; i < CONFIG_RECENT; i++)
+        press(INPUT_GAMEPAD_DPAD_RIGHT);
+    shot_settled(dir, "fresh-19a-on-all-apps", 20);
+    press(INPUT_GAMEPAD_A);
+    shot_settled(dir, "fresh-19b-picker", 30);
+    press(INPUT_GAMEPAD_DPAD_RIGHT);
+    press(INPUT_GAMEPAD_A);
+    shot_settled(dir, "fresh-19c-app-chosen", 30);
 }
 
 /* The Fresh look's screens, as fresh-*.png. */

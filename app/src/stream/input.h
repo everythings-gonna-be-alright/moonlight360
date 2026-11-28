@@ -67,9 +67,11 @@ void input_set_rumble_limit(int per_second);
  * a stream carries a player's input traffic with nobody at the controller. */
 void input_set_fake(int per_second);
 /* A test: per_second rumble commands a second go to the first pad from here, barely felt, as a game's would from the
- * host (0 stops them). */
-void input_set_fake_rumble(int per_second);
-/* Stops rumble on every pad. */
+ * host (0 stops them). With seconds above 0 they end that long into the stream and leave the pad shaking, for the
+ * timeout to stop. */
+void input_set_fake_rumble(int per_second, int seconds);
+/* Stops rumble on every pad. Rumble also stops by itself when input_set_forward takes the controller from the game
+ * (a menu, or no stream), and on a pad the host has said nothing to for ten seconds. */
 void input_stop_rumble(void);
 /* moonlight-common-c rumble callback. */
 void input_rumble(unsigned short controller, unsigned short low, unsigned short high);

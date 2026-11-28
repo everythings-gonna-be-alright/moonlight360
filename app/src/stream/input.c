@@ -1,4 +1,5 @@
 #include "stream/input.h"
+#include "stream/rumble.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -71,14 +72,14 @@ static uint64_t mouse_last_us, mouse_sent_us;
 static uint64_t mouse_full_us;    /* how long the stick has been fully over */
 static atomic_int menu_buttons;   /* the stream menu's buttons: no keys of mouse mode's */
 static atomic_uint events_sent, rumbles;
-static atomic_int fake_per_second, fake_rumble_per_second;
-/* Rumble (input_set_rumble_limit). What the host last asked of each pad waits here while the limit holds it back;
- * under lock, as is what each pad was last told. */
-static atomic_int rumble_limit = INPUT_RUMBLE_ALL;
+static atomic_int fake_per_second, fake_rumble_per_second, fake_rumble_seconds;
+/* Rumble: stream/rumble.c has the logic (what is passed on, tried again, repeated, stopped). Here it gets the
+ * console's pads and a lock, as the host's commands, the input thread and the main thread all come to it. */
+static pthread_mutex_t rumble_lock = PTHREAD_MUTEX_INITIALIZER;
+static bool rumble_ready;
 static atomic_uint rumbles_passed;
-static INPUT_VIBRATION rumble_wanted[INPUT_PADS], rumble_told[INPUT_PADS];
-static bool rumble_waiting[INPUT_PADS];
-static uint64_t rumble_passed_us;   /* the input thread's: when it last passed one on */
+static void rumble_enter(void);   /* rumble_lock taken, the module started the first time */
+static void rumble_leave(void);
 static atomic_int pointer_speed = 1;
 
 static uint64_t now_us(void)
@@ -322,9 +323,13 @@ static uint32_t input_thread(void *context)
         /* The test's rumble commands (input_set_fake_rumble), while a stream runs. */
         const int fake_rumble = atomic_load(&fake_rumble_per_second);
         if (fake_rumble > 0 && atomic_load(&forward) != INPUT_FORWARD_OFF) {
-            static uint64_t last_step;
+            static uint64_t last_step, first_us;
+            if (!first_us)
+                first_us = now;
+            /* With an end set, the commands stop there and leave the pad shaking, as a lost "stop" would. */
+            const int seconds = atomic_load(&fake_rumble_seconds);
             const uint64_t step = now * (uint64_t)fake_rumble / 1000000;
-            if (step != last_step) {
+            if (step != last_step && (seconds <= 0 || now - first_us < (uint64_t)seconds * 1000000)) {
                 last_step = step;
                 input_rumble(0, (unsigned short)((step & 1) ? 900 : 600), 0);
             }
@@ -400,7 +405,13 @@ void input_poll(InputState *state)
 
 void input_set_forward(InputForward mode)
 {
-    atomic_store(&forward, (int)mode);
+    /* The controller leaves the game (a menu over the stream, or the stream over): its rumble stops with it, and
+     * the host's commands are dropped until the game has the controller again (rumble.c). */
+    if (atomic_exchange(&forward, (int)mode) == (int)mode)
+        return;
+    rumble_enter();
+    rumble_set_muted(mode == INPUT_FORWARD_OFF || mode == INPUT_FORWARD_NEUTRAL, now_us());
+    rumble_leave();
 }
 
 void input_reset(void)
@@ -469,8 +480,9 @@ unsigned input_rumbles(void)
     return atomic_load(&rumbles);
 }
 
-void input_set_fake_rumble(int per_second)
+void input_set_fake_rumble(int per_second, int seconds)
 {
+    atomic_store(&fake_rumble_seconds, seconds);
     atomic_store(&fake_rumble_per_second, per_second);
     if (per_second)
         printf("[I] input: %d synthetic rumble commands a second while a stream runs (test)\n", per_second);
@@ -481,63 +493,53 @@ void input_set_fake(int per_second)
     atomic_store(&fake_per_second, per_second);
 }
 
-/* Tells the pad, unless it was told the same already. Returns whether it was told. */
-static bool tell_pad(int pad, INPUT_VIBRATION v)
+static uint32_t set_pad(int pad, uint16_t low, uint16_t high)
 {
-    pthread_mutex_lock(&lock);
-    const bool same = rumble_told[pad].left_motor_speed == v.left_motor_speed &&
-                      rumble_told[pad].right_motor_speed == v.right_motor_speed;
-    rumble_told[pad] = v;
-    rumble_waiting[pad] = false;
-    pthread_mutex_unlock(&lock);
-    if (same)
-        return false;
-    XamInputSetState((uint32_t)pad, 0, &v);
-    atomic_fetch_add(&rumbles_passed, 1);
-    return true;
+    const INPUT_VIBRATION v = { low, high };
+    return XamInputSetState((uint32_t)pad, 0, &v);
+}
+
+/* rumble_lock taken, and the module started the first time. */
+static void rumble_enter(void)
+{
+    pthread_mutex_lock(&rumble_lock);
+    if (!rumble_ready) {
+        rumble_init(set_pad);
+        rumble_ready = true;
+    }
+}
+
+static void rumble_leave(void)
+{
+    atomic_store(&rumbles_passed, rumble_passed());
+    pthread_mutex_unlock(&rumble_lock);
 }
 
 void input_rumble(unsigned short controller, unsigned short low, unsigned short high)
 {
     atomic_fetch_add(&rumbles, 1);
-    if (controller >= INPUT_PADS)
-        return;
-    const INPUT_VIBRATION v = { low, high };
-    const int limit = atomic_load(&rumble_limit);
-    if (limit == INPUT_RUMBLE_ALL) {
-        tell_pad(controller, v);
-    } else if (limit > 0) {   /* the input thread passes the newest on when the limit allows */
-        pthread_mutex_lock(&lock);
-        rumble_wanted[controller] = v;
-        rumble_waiting[controller] = true;
-        pthread_mutex_unlock(&lock);
-    }
+    rumble_enter();
+    rumble_command(controller, low, high, now_us());
+    rumble_leave();
 }
 
-/* The input thread's part: one waiting command passed on, if the limit's interval has gone by. */
+/* The input thread's part, every turn. */
 static void pass_rumble(uint64_t now)
 {
-    const int limit = atomic_load(&rumble_limit);
-    if (limit <= 0 || now - rumble_passed_us < 1000000ULL / (uint64_t)limit)
-        return;
-    static int next;
-    for (int i = 0; i < INPUT_PADS; i++) {
-        const int pad = (next + i) % INPUT_PADS;
-        pthread_mutex_lock(&lock);
-        const bool waiting = rumble_waiting[pad];
-        const INPUT_VIBRATION v = rumble_wanted[pad];
-        pthread_mutex_unlock(&lock);
-        if (waiting && tell_pad(pad, v)) {
-            rumble_passed_us = now;
-            next = pad + 1;
-            return;
-        }
-    }
+    rumble_enter();
+    const unsigned timed_out = rumble_tick(now);
+    rumble_leave();
+    for (int pad = 0; pad < RUMBLE_PADS; pad++)
+        if (timed_out & (1u << pad))
+            printf("[I] input: pad %d's rumble stopped: nothing about it from the PC for %d s\n", pad + 1,
+                   RUMBLE_TIMEOUT_US / 1000000);
 }
 
 void input_set_rumble_limit(int per_second)
 {
-    atomic_store(&rumble_limit, per_second);
+    rumble_enter();
+    rumble_set_limit(per_second, now_us());
+    rumble_leave();
 }
 
 unsigned input_rumbles_passed(void)
@@ -547,6 +549,7 @@ unsigned input_rumbles_passed(void)
 
 void input_stop_rumble(void)
 {
-    for (int i = 0; i < INPUT_PADS; i++)
-        tell_pad(i, (INPUT_VIBRATION){ 0, 0 });
+    rumble_enter();
+    rumble_stop(now_us());
+    rumble_leave();
 }

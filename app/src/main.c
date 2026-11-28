@@ -410,7 +410,7 @@ static Autotest parse_autotest(Config *c)
     c->input = arg_int(args, "input", 1) != 0;
     c->rumble = arg_int(args, "rumble", c->rumble) != 0;
     printf("[I] AUTOTEST: rumble commands %s\n", c->rumble ? "passed on to the pads" : "DROPPED (test)");
-    input_set_fake_rumble(arg_int(args, "fakerumble", 0));
+    input_set_fake_rumble(arg_int(args, "fakerumble", 0), arg_int(args, "fakerumblefor", 0));
     c->audio_packet_ms = arg_int(args, "audiodur", c->audio_packet_ms);
     c->audio_on_host = arg_int(args, "hostaudio", c->audio_on_host) != 0;
     netfix_set_nonblocking_waits(arg_int(args, "nonblock", 0) != 0);
@@ -917,6 +917,15 @@ int main(void)
         }
         if (exit_after_ms && !in_session && now_ms() - started_ms > exit_after_ms)
             running = false;
+        /* TEST: "updateinstall=1" restarts into a downloaded update without asking, for a run nobody answers. */
+        if (update_looked && !in_session && arg_int(devreturn_args(), "updateinstall", 0)) {
+            UpdateView update;
+            update_get_view(&update);
+            if (update.state == UPDATE_READY) {
+                update_chosen = true;
+                running = false;
+            }
+        }
         /* Its settings changed (and no phone is on it): start it again with them. */
         static char airplay_settings[128];
         char now_settings[128];

@@ -367,6 +367,12 @@ static int f_shelf(FApp *out)
     return n;
 }
 
+/* Play's cursor on its main button, Start streaming: where choosing an app from All apps leaves it. */
+static void fresh_focus_play(void)
+{
+    f_row = F_ROW_BUTTON;
+}
+
 static MenuAction fresh_update_play(uint16_t p, uint16_t nav, uint32_t pad)
 {
     FApp shelf[CONFIG_RECENT];

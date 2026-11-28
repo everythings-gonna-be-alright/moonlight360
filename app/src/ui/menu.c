@@ -491,6 +491,9 @@ static void open_keyboard(int item, uint32_t user)
     }
 }
 
+/* Fresh: Play's cursor onto Start streaming (menu_fresh.inc). */
+static void fresh_focus_play(void);
+
 /* Polls the open keyboard; true while it's still open. */
 static bool poll_keyboard(void)
 {
@@ -519,6 +522,7 @@ static bool poll_keyboard(void)
             snprintf(config->app, sizeof config->app, "%s", s[0] ? s : "Desktop");
             config->app_id = 0;   /* a typed name: its id (and cover) come once it streams */
             select_item(ITEM_CONNECT);
+            fresh_focus_play();
         }
         save();
     }
@@ -641,6 +645,7 @@ static void update_picker(const InputState *input)
         save();
         picker_open = false;
         select_item(ITEM_CONNECT);
+        fresh_focus_play();   /* an app is chosen: on to Start streaming, not back on All apps */
         return;
     }
     if (picker_selected < picker_top)
@@ -852,7 +857,17 @@ static void draw_notice(uint32_t width, uint32_t height)
     if (notice == NOTICE_NONE)
         return;
     enum { W = 780, PAD = 40, CHARS = (W - 2 * PAD - 22) / 10, LINE = 24 };
-    static const char *const news[] = { APP_WHATS_NEW };
+    /* What this version brought: its fixes alone for someone coming from the same 0.x (they saw the rest then),
+     * the features and then the fixes for anyone else. */
+    static const char *const features[] = { APP_WHATS_NEW }, *const fixes[] = { APP_WHATS_NEW_FIXES };
+    const char *news[COUNT(features) + COUNT(fixes)];
+    unsigned news_count = 0;
+    const char *const dot = strchr(APP_VERSION, '.'), *const minor = dot ? strchr(dot + 1, '.') : NULL;
+    const bool same_minor = minor && !strncmp(config->seen_version, APP_VERSION, (size_t)(minor - APP_VERSION) + 1);
+    for (unsigned i = 0; i < COUNT(features) && !same_minor; i++)
+        news[news_count++] = features[i];
+    for (unsigned i = 0; i < COUNT(fixes); i++)
+        news[news_count++] = fixes[i];
     static const char offer[] =
         "Moonlight can look on GitHub for a newer version each time it starts and download it. It asks before "
         "restarting into it, and never does so while a stream runs.\n\nIt stays off unless you turn it on, and you "
@@ -864,7 +879,7 @@ static void draw_notice(uint32_t width, uint32_t height)
     int lines = 0;
     if (notice == NOTICE_NEW) {
         snprintf(title, sizeof title, "What's new in %s", APP_VERSION);
-        for (unsigned i = 0; i < COUNT(news); i++)
+        for (unsigned i = 0; i < news_count; i++)
             lines += gfx_wrap(wrapped, sizeof wrapped, news[i], CHARS);
     } else {
         if (notice == NOTICE_OFFER)
@@ -873,9 +888,9 @@ static void draw_notice(uint32_t width, uint32_t height)
             snprintf(title, sizeof title, "Version %s is ready", notice_version);
         lines = gfx_wrap(wrapped, sizeof wrapped, body, CHARS + 2);
     }
-    const int32_t body_h = lines * LINE + (notice == NOTICE_NEW ? ((int)COUNT(news) - 1) * 14 : 0);
+    const int32_t body_h = lines * LINE + (notice == NOTICE_NEW ? ((int)news_count - 1) * 14 : 0);
     const int32_t h = PAD + 40 + 28 + body_h + 36 + 44 + PAD - 8, x = ((int32_t)width - W) / 2,
-                  y = ((int32_t)height - h) / 2;
+                  y = (THEME_FOOTER_Y - 17 - h) / 2 > 8 ? (THEME_FOOTER_Y - 17 - h) / 2 : 8;   /* above the footer */
     gfx_rect(0.0f, 0.0f, (float)width, (float)height, 0.0f, 0xD0000000);
     /* The footer stays lit, as the hints' own backing is: the menu's hints go and the notice's take their place. */
     gfx_rect(0.0f, THEME_FOOTER_Y - 17.0f, (float)width, (float)height - THEME_FOOTER_Y + 17.0f, 0.0f, THEME_BG);
@@ -885,7 +900,7 @@ static void draw_notice(uint32_t width, uint32_t height)
     gfx_text(x + PAD, y + PAD - 8, 2, THEME_TEXT, title);
     int32_t ty = y + PAD + 40 + 20;
     if (notice == NOTICE_NEW) {
-        for (unsigned i = 0; i < COUNT(news); i++) {
+        for (unsigned i = 0; i < news_count; i++) {
             const int n = gfx_wrap(wrapped, sizeof wrapped, news[i], CHARS);
             gfx_circle((float)(x + PAD + 5), (float)ty + 10.0f, 4.0f, THEME_ACCENT);
             notice_lines(x + PAD + 22, ty, THEME_TEXT_2, wrapped, LINE);

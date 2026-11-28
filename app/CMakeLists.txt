@@ -85,13 +85,13 @@ target_compile_options(airplay_uxplay PRIVATE -include ${AIRPLAY_SRC}/xenon_net_
 add_executable(moonlight360
   src/main.c
   # settings, the log, the meters
-  src/core/config.c src/core/logbuf.c src/core/perf.c src/core/callcount.c src/core/diag.c src/core/update.c
+  src/core/config.c src/core/logbuf.c src/core/perf.c src/core/callcount.c src/core/diag.c src/core/release.c src/core/update.c
   # the console itself: threads onto hardware threads, the network's quirks, the way back to the dev launcher
   src/platform/placement.c src/platform/netfix.c src/platform/devreturn.c src/platform/posix_stubs.c
   # the PC: finding it, waking it, its apps
   src/host/discover.c src/host/wol.c src/host/apps.c
   # a stream: the session, picture, sound, controllers
-  src/stream/session.c src/stream/video.c src/stream/render.c src/stream/audio.c src/stream/input.c
+  src/stream/session.c src/stream/video.c src/stream/render.c src/stream/audio.c src/stream/input.c src/stream/rumble.c
   # menus and the overlay, and what they draw with
   src/ui/gfx.c src/ui/theme.c src/ui/icons.c src/ui/image.c src/ui/coverart.c src/ui/moon.c src/ui/ui.c
   src/ui/overlay.c src/ui/menu.c src/ui/typetext.c src/ui/uisound.c
@@ -112,4 +112,4 @@ target_link_libraries(moonlight360 PRIVATE gamestream moonlight-common-c opus ai
 xsdk_add_shaders(moonlight360 shaders/yuv.vert shaders/yuv.frag shaders/shape.vert shaders/shape.frag shaders/font.vert shaders/font.frag shaders/image.vert shaders/image.frag)
 # 0x40, INSECURE_SOCKETS: without it, started from devlaunch after a cold boot (no Aurora before it), the network
 # was half there: AirPlay got nothing until Aurora had run once (2026-11-26).
-xsdk_add_xex(moonlight360 NAME "Moonlight 360" VERSION 0.5.0.0 SYSTEM_FLAGS 0x40)
+xsdk_add_xex(moonlight360 NAME "Moonlight 360" VERSION 0.5.1.0 SYSTEM_FLAGS 0x40)

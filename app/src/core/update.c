@@ -10,6 +10,7 @@
 #include <curl/curl.h>
 #include <mbedtls/sha256.h>
 
+#include "core/release.h"
 #include "core/update_roots.h"
 #include "core/version.h"
 #include "platform/devreturn.h"
@@ -60,96 +61,6 @@ static void set_state(UpdateState state, const char *version, const char *text)
     snprintf(view.text, sizeof view.text, "%s", text);
     pthread_mutex_unlock(&lock);
     printf("[I] update: %s\n", text);
-}
-
-/* "v0.5.1" or "0.5.1" as one number; -1 if it isn't a version. */
-static long version_number(const char *text)
-{
-    int a = 0, b = 0, c = 0;
-    if (*text == 'v' || *text == 'V')
-        text++;
-    if (sscanf(text, "%d.%d.%d", &a, &b, &c) < 2 || a < 0 || b < 0 || c < 0 || a > 999 || b > 999 || c > 999)
-        return -1;
-    return (long)a * 1000000 + b * 1000 + c;
-}
-
-/* ---- the release's description: a little of GitHub's JSON ---- */
-
-/* The value after the first "key": at or after from, with out pointing past it; NULL if there is none. */
-static const char *json_value(const char *from, const char *key)
-{
-    char pattern[48];
-    snprintf(pattern, sizeof pattern, "\"%s\"", key);
-    for (const char *p = from; (p = strstr(p, pattern)) != NULL; p++) {
-        const char *v = p + strlen(pattern);
-        while (*v == ' ' || *v == '\t' || *v == '\r' || *v == '\n')
-            v++;
-        if (*v != ':')
-            continue;   /* the same text as a value */
-        v++;
-        while (*v == ' ' || *v == '\t' || *v == '\r' || *v == '\n')
-            v++;
-        return v;
-    }
-    return NULL;
-}
-
-static const char *json_string(const char *from, const char *key, char *out, size_t size)
-{
-    const char *v = json_value(from, key);
-    if (!v || *v != '"')
-        return NULL;
-    size_t n = 0;
-    for (v++; *v && *v != '"'; v++) {
-        if (*v == '\\' && v[1])
-            v++;
-        if (n + 1 < size)
-            out[n++] = *v;
-    }
-    out[n] = 0;
-    return *v ? v + 1 : NULL;
-}
-
-typedef struct {
-    char version[16], url[512], sha256[65];
-    long size;
-} Release;
-
-/* The latest release's version and its .xex, from the release's JSON. false with why if anything is missing or
- * isn't what a release of this app has. */
-static bool parse_release(const char *json, Release *r, const char **why)
-{
-    char tag[16], name[96], digest[96];
-    memset(r, 0, sizeof *r);
-    if (!json_string(json, "tag_name", tag, sizeof tag) || version_number(tag) < 0) {
-        *why = "GitHub's answer names no version";
-        return false;
-    }
-    snprintf(r->version, sizeof r->version, "%s", tag[0] == 'v' || tag[0] == 'V' ? tag + 1 : tag);
-    const char *p = json_value(json, "assets");
-    while (p && (p = json_string(p, "name", name, sizeof name)) != NULL && strcmp(name, ASSET_NAME) != 0)
-        ;
-    if (!p) {
-        *why = "the release has no " ASSET_NAME;
-        return false;
-    }
-    /* The file's own fields follow its name: its size, its digest and where it downloads from. */
-    const char *size = json_value(p, "size");
-    r->size = size ? strtol(size, NULL, 10) : 0;
-    if (!json_string(p, "digest", digest, sizeof digest) || strncmp(digest, "sha256:", 7) != 0 ||
-        strlen(digest + 7) != 64 || strspn(digest + 7, "0123456789abcdef") != 64) {
-        *why = "the release gives no SHA-256 for its " ASSET_NAME;
-        return false;
-    }
-    memcpy(r->sha256, digest + 7, 65);
-    const size_t prefix = strlen(DOWNLOAD_PREFIX), tail = strlen("/" ASSET_NAME);
-    const size_t length = json_string(p, "browser_download_url", r->url, sizeof r->url) ? strlen(r->url) : 0;
-    if (length < prefix + tail || strncmp(r->url, DOWNLOAD_PREFIX, prefix) != 0 ||
-        strcmp(r->url + length - tail, "/" ASSET_NAME) != 0 || r->size < XEX_MIN || r->size > XEX_MAX) {
-        *why = "the release's " ASSET_NAME " isn't where or what it should be";
-        return false;
-    }
-    return true;
 }
 
 /* ---- HTTPS ---- */
@@ -265,10 +176,10 @@ static void *worker(void *arg)
     set_state(UPDATE_CHECKING, "", "Looking for a newer version\xE2\x80\xA6");
     if (!t.json || !fetch(RELEASE_URL, &t, error)) {
         fail("Couldn't reach GitHub", t.json ? error : "no memory");
-    } else if (!parse_release(t.json, &release, &why)) {
+    } else if (!release_parse(t.json, ASSET_NAME, DOWNLOAD_PREFIX, XEX_MIN, XEX_MAX, &release, &why)) {
         printf("[E] update: %s\n", why);
         set_state(UPDATE_FAILED, NULL, "GitHub's answer wasn't a release of this app.");
-    } else if (version_number(release.version) <= version_number(test_version[0] ? test_version : APP_VERSION)) {
+    } else if (release_version_number(release.version) <= release_version_number(test_version[0] ? test_version : APP_VERSION)) {
         snprintf(text, sizeof text, "Up to date: %s is the newest version.", APP_VERSION);
         set_state(UPDATE_CURRENT, release.version, text);
     } else {
