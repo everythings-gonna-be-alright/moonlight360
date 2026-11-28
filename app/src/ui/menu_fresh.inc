@@ -819,8 +819,14 @@ static void f_value_text(int item, char *out, size_t size, bool *warn)
     }
     case ITEM_HOST: snprintf(out, size, "%s", config->host[0] ? config->host : "Not set"); break;
     case ITEM_AIRPLAY_NAME: snprintf(out, size, "%s", config->airplay_name); break;
-    case ITEM_AIRPLAY_PICTURE: snprintf(out, size, "%s", airplay_picture_name(config)); break;
-    case ITEM_AIRPLAY_FPS: snprintf(out, size, "%d fps", config->airplay_fps); break;
+    case ITEM_AIRPLAY_PICTURE:
+        snprintf(out, size, "%s", airplay_picture_name(config));
+        *warn = airplay_too_heavy(config);
+        break;
+    case ITEM_AIRPLAY_FPS:
+        snprintf(out, size, "%d fps", config->airplay_fps);
+        *warn = airplay_too_heavy(config);
+        break;
     case ITEM_AIRPLAY_DELAY: snprintf(out, size, "%d ms", config->airplay_delay_ms); break;
     default: out[0] = 0; break;
     }

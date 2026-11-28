@@ -538,6 +538,14 @@ static void fresh_shots(const char *dir)
     press(INPUT_GAMEPAD_DPAD_DOWN);
     press(INPUT_GAMEPAD_DPAD_DOWN);
     shot_settled(dir, "fresh-10b-airplay-picture", 20);
+    {   /* 1920 at 60 fps: the warning under the help, and the value in the warning's colour */
+        const int width = config.airplay_width, fps = config.airplay_fps;
+        config.airplay_width = 1920;
+        config.airplay_fps = 60;
+        shot_settled(dir, "fresh-10e-airplay-heavy", 20);
+        config.airplay_width = width;
+        config.airplay_fps = fps;
+    }
     press(INPUT_GAMEPAD_DPAD_DOWN);
     press(INPUT_GAMEPAD_DPAD_DOWN);
     press(INPUT_GAMEPAD_DPAD_RIGHT);

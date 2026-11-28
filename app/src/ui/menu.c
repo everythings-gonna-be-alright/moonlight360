@@ -26,6 +26,14 @@ static const char *airplay_picture_name(const Config *config)
     return config->airplay_height == 720 ? "720" : config->airplay_width == 1920 ? "1920" : "1440";
 }
 
+/* AirPlay asked for at 1920x1080 and 60 fps: more than the console decodes in time when the picture is busy. A phone
+ * sent 15 to 21 Mbit/s of CABAC then, 26.5 ms a frame on average with all six threads full, and over a thousand
+ * frames were dropped in two minutes (log, 2026-11-28). At 1440 the same phone's picture takes 16.8 ms (decbench). */
+static bool airplay_too_heavy(const Config *config)
+{
+    return config->airplay_width == 1920 && config->airplay_height == 1080 && config->airplay_fps > 30;
+}
+
 /* Every setting, by id. */
 enum {
     ITEM_CONNECT,
@@ -940,6 +948,11 @@ static void friendly_error(const char *raw, const char **title, const char **adv
     "1080p at 60 fps needs a lean stream: in Sunshine, Apollo or Vibeshine on the PC, force the Software encoder " \
     "and set its preset to ultrafast. The stats then say \"lean\"."
 
+/* For both rows that make airplay_too_heavy. */
+#define AIRPLAY_HEAVY_NOTICE \
+    "1920 at 60 fps is more than the console can decode when a lot moves on the phone's screen: the picture stutters " \
+    "and falls behind the phone. For smooth mirroring choose 30 fps, or the 1440 or 720 size."
+
 /* What the selected item does, and a warning when its value hurts. */
 static void item_help(int item, const char **help, const char **warning)
 {
@@ -1086,9 +1099,13 @@ static void item_help(int item, const char **help, const char **warning)
         *help = "The screen size phones are offered. 1440 (1440\xC3\x97" "1080): portrait at full height, landscape "
                 "a little narrower so it plays at up to 60 fps. 1920 (1920\xC3\x97" "1080): the sharpest landscape, "
                 "and right for a Mac; slows in fast motion. 720 (1280\xC3\x97" "720): the smoothest.";
+        if (airplay_too_heavy(config))
+            *warning = AIRPLAY_HEAVY_NOTICE;
         break;
     case ITEM_AIRPLAY_FPS:
         *help = "The frame rate the phone is asked to send. 30 fps eases the console's decoding.";
+        if (airplay_too_heavy(config))
+            *warning = AIRPLAY_HEAVY_NOTICE;
         break;
     case ITEM_AIRPLAY_DELAY:
         *help = "Holds the phone's sound back so it meets the picture, which the console shows a little late. Raise "
