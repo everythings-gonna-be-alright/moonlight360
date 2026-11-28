@@ -23,6 +23,7 @@ int main(void)
     CHECK_INT(c.bitrate_kbps, 35000);
     CHECK_INT(c.codec, CODEC_MPEG2);
     CHECK(!c.auto_update);          /* updates are off unless the user turns them on */
+    CHECK_INT(c.language, 0);       /* the console's language */
     CHECK(!c.update_asked);
     CHECK_STR(c.seen_version, "");
     CHECK(c.airplay);
@@ -84,6 +85,7 @@ int main(void)
     c.airplay_fps = 30;
     c.airplay_delay_ms = 75;
     c.look = LOOK_CLASSIC;
+    c.language = 2;   /* Ukrainian */
     c.rumble = false;
     c.menu_combo = COMBO_LB_RB;
     c.app_id = 1234567;
@@ -109,6 +111,7 @@ int main(void)
     CHECK_INT(d.airplay_fps, 30);
     CHECK_INT(d.airplay_delay_ms, 75);
     CHECK_INT(d.look, LOOK_CLASSIC);
+    CHECK_INT(d.language, 2);
     CHECK(!d.rumble);
     CHECK_INT(d.menu_combo, COMBO_LB_RB);
     CHECK_INT(d.app_id, 1234567);

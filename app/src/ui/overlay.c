@@ -1,4 +1,5 @@
 #include "ui/overlay.h"
+#include "core/lang.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -315,13 +316,13 @@ static void draw_mouse_help(uint32_t width, uint32_t height)
         char button;
         uint16_t bit;   /* left out while it is one of the menu's own buttons */
         const char *label;
-    } hints[] = { { 'A', 0, "Click" },
-                  { 'X', 0, "Right click" },
-                  { 'B', 0, "Esc" },
-                  { 'Y', 0, "Keyboard" },
-                  { 'S', INPUT_GAMEPAD_START, "Enter" },
-                  { 'L', INPUT_GAMEPAD_LEFT_SHOULDER, "Backspace" },
-                  { 'R', INPUT_GAMEPAD_RIGHT_SHOULDER, "Tab" } };
+    } hints[] = { { 'A', 0, N_("Click") },
+                  { 'X', 0, N_("Right click") },
+                  { 'B', 0, N_("Esc") },
+                  { 'Y', 0, N_("Keyboard") },
+                  { 'S', INPUT_GAMEPAD_START, N_("Enter") },
+                  { 'L', INPUT_GAMEPAD_LEFT_SHOULDER, N_("Backspace") },
+                  { 'R', INPUT_GAMEPAD_RIGHT_SHOULDER, N_("Tab") } };
     enum { HINTS = sizeof hints / sizeof hints[0], PAD = 22, ROW_H = 38, BOTTOM = 28 };
     char menu[48];
     snprintf(menu, sizeof menu, "%s: menu", menu_name);
@@ -336,7 +337,7 @@ static void draw_mouse_help(uint32_t width, uint32_t height)
     }
     char sticks[160];
     snprintf(sticks, sizeof sticks,
-             "Right stick: pointer  \xC2\xB7  Left stick: scroll  \xC2\xB7  D-pad: arrow keys  \xC2\xB7  %s", menu);
+             T("Right stick: pointer  \xC2\xB7  Left stick: scroll  \xC2\xB7  D-pad: arrow keys  \xC2\xB7  %s"), menu);
     /* The buttons' widths, as gfx_hint draws them: the letters are 28 wide, the others as wide as their names. */
     int32_t row = -28;
     for (int i = 0; i < HINTS; i++) {
@@ -344,7 +345,7 @@ static void draw_mouse_help(uint32_t width, uint32_t height)
             continue;
         const char b = hints[i].button;
         const int32_t glyph = b == 'S' ? gfx_text_width("START", 1) + 18 : b == 'L' || b == 'R' ? gfx_text_width("LB", 1) + 18 : 28;
-        row += glyph + 8 + gfx_text_width(hints[i].label, 1) + 28;
+        row += glyph + 8 + gfx_text_width(T(hints[i].label), 1) + 28;
     }
     const int32_t text_w = gfx_text_width(sticks, 1);
     const int32_t w = (row > text_w ? row : text_w) + 2 * PAD, h = 2 * ROW_H + 12;
@@ -353,7 +354,7 @@ static void draw_mouse_help(uint32_t width, uint32_t height)
     int32_t hx = x + (w - row) / 2;
     for (int i = 0; i < HINTS; i++)
         if (!(hints[i].bit & menu_buttons))
-            hx += gfx_hint(hx, y + 6 + ROW_H / 2, hints[i].button, hints[i].label, THEME_TEXT);
+            hx += gfx_hint(hx, y + 6 + ROW_H / 2, hints[i].button, T(hints[i].label), THEME_TEXT);
     gfx_text_center(x + w / 2, y + 6 + ROW_H + ROW_H / 2 - 10, 1, THEME_TEXT_2, sticks);
 }
 
@@ -382,19 +383,19 @@ static void draw_note(int32_t left, int32_t y, const char *note)
 static void draw_pc(int32_t left, float y)
 {
     static const char *const key_names[SHORTCUTS] = { "Esc",     "Enter",   "Tab",     "Alt + Tab", "Alt + Enter",
-                                                      "Alt + F4", "Windows", "Win + D", "Guide" };
+                                                      "Alt + F4", "Windows", "Win + D", N_("Guide") };
     static const char *const key_notes[SHORTCUTS] = {
-        "A presses the key on the PC.",
-        "A presses the key on the PC.",
-        "A presses the key on the PC: the next field or button.",
-        "Switches to the window used before.",
-        "Full screen on and off, in most games.",
-        "Closes the window in front.",
-        "Opens the Start menu.",
-        "Shows the desktop. Again brings the windows back.",
-        "The controller's Guide button: Steam opens Big Picture on it.",
+        N_("A presses the key on the PC."),
+        N_("A presses the key on the PC."),
+        N_("A presses the key on the PC: the next field or button."),
+        N_("Switches to the window used before."),
+        N_("Full screen on and off, in most games."),
+        N_("Closes the window in front."),
+        N_("Opens the Start menu."),
+        N_("Shows the desktop. Again brings the windows back."),
+        N_("The controller's Guide button: Steam opens Big Picture on it."),
     };
-    static const char *const speed_names[POINTER_SPEEDS] = { "Slow", "Normal", "Fast" };
+    static const char *const speed_names[POINTER_SPEEDS] = { N_("Slow"), N_("Normal"), N_("Fast") };
     const float bw = CARD_W - 64.0f, tile_w = (bw - (KEY_COLUMNS - 1) * BUTTON_GAP) / KEY_COLUMNS;
     const float keys_y = y + 116.0f + PC_KEYS * (BUTTON_H + BUTTON_GAP) + 30.0f;
     float sx = (float)left, sy = y + 116.0f + (float)pc_selected * (BUTTON_H + BUTTON_GAP), sw = bw, sh = BUTTON_H;
@@ -411,43 +412,43 @@ static void draw_pc(int32_t left, float y)
                  keys_y + (float)(i / KEY_COLUMNS) * (TILE_H + BUTTON_GAP), tile_w, TILE_H, 14.0f, THEME_ROW_SELECTED);
     draw_highlight(sx, sy, sw, sh, THEME_ACCENT);
 
-    const char *labels[PC_KEYS] = { "Mouse mode", "Pointer speed", "Type text" };
+    const char *labels[PC_KEYS] = { N_("Mouse mode"), N_("Pointer speed"), N_("Type text") };
     for (int i = 0; i < PC_KEYS; i++) {
         const int32_t by = (int32_t)(y + 116.0f) + i * (BUTTON_H + BUTTON_GAP);
         const int32_t right = left + (int32_t)bw, value_y = by + (BUTTON_H - 20) / 2;
         const bool on = i == pc_selected;
-        gfx_text(left + 22, by + (BUTTON_H - 40) / 2, 2, on ? THEME_ON_ACCENT : THEME_TEXT_2, labels[i]);
+        gfx_text(left + 22, by + (BUTTON_H - 40) / 2, 2, on ? THEME_ON_ACCENT : THEME_TEXT_2, T(labels[i]));
         if (i == PC_MOUSE)
             gfx_text_right(right - 22, value_y, 1, on ? THEME_ON_ACCENT : mouse_on ? THEME_ACCENT_TEXT : THEME_TEXT_3,
-                           mouse_on ? "On" : "Off");
+                           mouse_on ? T("On") : T("Off"));
         if (i == PC_SPEED && on) {   /* arrows: left and right change it */
             gfx_text(right - 48, value_y, 1, THEME_ON_ACCENT, "\xE2\x97\x80");
             gfx_text(right - 26, value_y, 1, THEME_ON_ACCENT, "\xE2\x96\xB6");
         }
         if (i == PC_SPEED)
             gfx_text_right(right - (on ? 60 : 22), value_y, 1, on ? THEME_ON_ACCENT : THEME_TEXT_3,
-                           speed_names[pointer_speed]);
+                           T(speed_names[pointer_speed]));
     }
-    gfx_text(left, (int32_t)keys_y - 26, 1, THEME_TEXT_3, "Press a key on the PC");
+    gfx_text(left, (int32_t)keys_y - 26, 1, THEME_TEXT_3, T("Press a key on the PC"));
     for (int i = 0; i < SHORTCUTS; i++) {
         const float tx = (float)left + (float)(i % KEY_COLUMNS) * (tile_w + BUTTON_GAP);
         const int32_t ty = (int32_t)keys_y + (i / KEY_COLUMNS) * (TILE_H + BUTTON_GAP);
         gfx_text_center((int32_t)(tx + tile_w / 2), ty + (TILE_H - 20) / 2, 1,
-                        PC_KEYS + i == pc_selected ? THEME_ON_ACCENT : THEME_TEXT, key_names[i]);
+                        PC_KEYS + i == pc_selected ? THEME_ON_ACCENT : THEME_TEXT, T(key_names[i]));
     }
 
     const int32_t note_y = (int32_t)keys_y + KEY_ROWS * (TILE_H + BUTTON_GAP) + 4;
     char sent[64];
-    snprintf(sent, sizeof sent, "%s pressed on the PC.", key_names[key]);
+    snprintf(sent, sizeof sent, T("%s pressed on the PC."), T(key_names[key]));
     if (pc_selected >= PC_KEYS && key_sent && gfx_frame() - key_sent_frame < SENT_FRAMES)
         gfx_text(left, note_y, 1, THEME_GOOD, sent);
     else
         draw_note(left, note_y,
-                  pc_selected == PC_MOUSE   ? "The controller becomes the PC's mouse: the right stick moves the "
-                                              "pointer, A clicks. X here in the menu switches it too."
-                  : pc_selected == PC_SPEED ? "How fast the right stick moves the pointer: left and right change it."
-                  : pc_selected == PC_TYPE  ? "Opens the keyboard: what you type goes to the PC, where its cursor is."
-                                            : key_notes[pc_selected - PC_KEYS]);
+                  pc_selected == PC_MOUSE   ? T("The controller becomes the PC's mouse: the right stick moves the "
+                                              "pointer, A clicks. X here in the menu switches it too.")
+                  : pc_selected == PC_SPEED ? T("How fast the right stick moves the pointer: left and right change it.")
+                  : pc_selected == PC_TYPE  ? T("Opens the keyboard: what you type goes to the PC, where its cursor is.")
+                                            : T(key_notes[pc_selected - PC_KEYS]));
 }
 
 /* Fresh: a panel in the middle of the screen over the dimmed game: the app, then Resume, Mouse and keys, Stats,
@@ -496,50 +497,50 @@ static void fresh_small(int32_t x, int32_t y, uint32_t argb, const char *text)
 static void draw_fresh_pc(uint32_t width, uint32_t height, const char *app)
 {
     static const char *const key_names[SHORTCUTS] = { "Esc",     "Enter",   "Tab",     "Alt + Tab", "Alt + Enter",
-                                                      "Alt + F4", "Windows", "Win + D", "Guide" };
+                                                      "Alt + F4", "Windows", "Win + D", N_("Guide") };
     static const char *const key_notes[SHORTCUTS] = {
-        "A presses the key on the PC.",
-        "A presses the key on the PC.",
-        "A presses the key on the PC: the next field or button.",
-        "Switches to the window used before.",
-        "Full screen on and off, in most games.",
-        "Closes the window in front.",
-        "Opens the Start menu.",
-        "Shows the desktop. Again brings the windows back.",
-        "The controller's Guide button: Steam opens Big Picture on it.",
+        N_("A presses the key on the PC."),
+        N_("A presses the key on the PC."),
+        N_("A presses the key on the PC: the next field or button."),
+        N_("Switches to the window used before."),
+        N_("Full screen on and off, in most games."),
+        N_("Closes the window in front."),
+        N_("Opens the Start menu."),
+        N_("Shows the desktop. Again brings the windows back."),
+        N_("The controller's Guide button: Steam opens Big Picture on it."),
     };
-    static const char *const speed_names[POINTER_SPEEDS] = { "Slow", "Normal", "Fast" };
+    static const char *const speed_names[POINTER_SPEEDS] = { N_("Slow"), N_("Normal"), N_("Fast") };
     enum { TILE = 50 };
     const float h = 70.0f + PC_KEYS * (F_ROW + F_GAP) + 34.0f + KEY_ROWS * (TILE + F_GAP) + 50.0f + 64.0f;
     float x, y;
     fresh_panel(width, height, h, &x, &y);
     const int32_t left = (int32_t)x + F_PAD;
     (void)app;
-    gfx_text(left + 18, (int32_t)y + F_PAD + 2, 1, F_TEXT_3, "Mouse and keyboard");   /* where B goes back from */
+    gfx_text(left + 18, (int32_t)y + F_PAD + 2, 1, F_TEXT_3, T("Mouse and keyboard"));   /* where B goes back from */
 
     const float rw = F_W - 2.0f * F_PAD;
-    static const char *const labels[PC_KEYS] = { "Mouse mode", "Pointer speed", "Type text" };
+    static const char *const labels[PC_KEYS] = { N_("Mouse mode"), N_("Pointer speed"), N_("Type text") };
     float ry = y + 70.0f;
     for (int i = 0; i < PC_KEYS; i++, ry += F_ROW + F_GAP) {
         const bool on = i == pc_selected;
         const uint32_t ink = fresh_row((float)left, ry, rw, on, false, false);
         const int32_t ty = (int32_t)ry + (F_ROW - 20) / 2, right = left + (int32_t)rw - 18;
-        gfx_text(left + 18, ty, 1, ink, labels[i]);
+        gfx_text(left + 18, ty, 1, ink, T(labels[i]));
         if (i == PC_MOUSE)
-            gfx_text_right(right, ty, 1, mouse_on ? THEME_ACCENT : F_TEXT_3, mouse_on ? "On" : "Off");
+            gfx_text_right(right, ty, 1, mouse_on ? THEME_ACCENT : F_TEXT_3, mouse_on ? T("On") : T("Off"));
         if (i == PC_SPEED) {
             int32_t vr = right;
             if (on) {
                 gfx_text_right(vr, ty, 1, F_TEXT_3, "\xE2\x96\xB6");
                 vr -= gfx_text_width("\xE2\x96\xB6", 1) + 12;
             }
-            gfx_text_right(vr, ty, 1, on ? F_TEXT : F_TEXT_2, speed_names[pointer_speed]);
+            gfx_text_right(vr, ty, 1, on ? F_TEXT : F_TEXT_2, T(speed_names[pointer_speed]));
             if (on)
-                gfx_text_right(vr - gfx_text_width(speed_names[pointer_speed], 1) - 12, ty, 1, F_TEXT_3,
+                gfx_text_right(vr - gfx_text_width(T(speed_names[pointer_speed]), 1) - 12, ty, 1, F_TEXT_3,
                                "\xE2\x97\x80");
         }
     }
-    fresh_small(left + 4, (int32_t)ry + 8, F_TEXT_3, "Press a key on the PC");
+    fresh_small(left + 4, (int32_t)ry + 8, F_TEXT_3, T("Press a key on the PC"));
     const float keys_y = ry + 34.0f, tile_w = (rw - (KEY_COLUMNS - 1) * F_GAP) / KEY_COLUMNS;
     for (int i = 0; i < SHORTCUTS; i++) {
         const float tx = (float)left + (float)(i % KEY_COLUMNS) * (tile_w + F_GAP);
@@ -549,30 +550,30 @@ static void draw_fresh_pc(uint32_t width, uint32_t height, const char *app)
             gfx_rect(tx - 2.0f, ty - 2.0f, tile_w + 4.0f, TILE + 4.0f, 16.0f, F_EDGE);
         gfx_rect(tx, ty, tile_w, TILE, 14.0f, on ? F_SELECTED : F_TILE);
         gfx_text_center((int32_t)(tx + tile_w / 2), (int32_t)ty + (TILE - 20) / 2, 1, on ? F_TEXT : F_TEXT_2,
-                        key_names[i]);
+                        T(key_names[i]));
     }
 
     /* The selected one's note, or that the key went to the PC. */
     const int32_t note_y = (int32_t)(keys_y + KEY_ROWS * (TILE + F_GAP)) + 6;
     char wrapped[256];
     if (pc_selected >= PC_KEYS && key_sent && gfx_frame() - key_sent_frame < SENT_FRAMES) {
-        snprintf(wrapped, sizeof wrapped, "%s pressed on the PC.", key_names[key]);
+        snprintf(wrapped, sizeof wrapped, T("%s pressed on the PC."), T(key_names[key]));
         fresh_small(left + 4, note_y, 0xFF4CC38A, wrapped);
     } else {
         gfx_wrap(wrapped, sizeof wrapped,
-                 pc_selected == PC_MOUSE   ? "The controller becomes the PC's mouse: the right stick moves the "
-                                             "pointer, A clicks."
-                 : pc_selected == PC_SPEED ? "How fast the right stick moves the pointer: left and right change it."
-                 : pc_selected == PC_TYPE  ? "Opens the keyboard: what you type goes to the PC, where its cursor is."
-                                           : key_notes[pc_selected - PC_KEYS],
+                 pc_selected == PC_MOUSE   ? T("The controller becomes the PC's mouse: the right stick moves the "
+                                             "pointer, A clicks.")
+                 : pc_selected == PC_SPEED ? T("How fast the right stick moves the pointer: left and right change it.")
+                 : pc_selected == PC_TYPE  ? T("Opens the keyboard: what you type goes to the PC, where its cursor is.")
+                                           : T(key_notes[pc_selected - PC_KEYS]),
                  48);
         fresh_small(left + 4, note_y, F_TEXT_3, wrapped);
     }
     const int32_t hy = (int32_t)(y + h) - 34;
     gfx_rect((float)left, (float)hy - 30.0f, rw, 1.0f, 0.0f, F_LINE);
     int32_t hx = left;
-    hx += gfx_hint(hx, hy, 'A', "Choose", F_TEXT_2) + 4;
-    gfx_hint(hx, hy, 'B', "Back", F_TEXT_2);
+    hx += gfx_hint(hx, hy, 'A', T("Choose"), F_TEXT_2) + 4;
+    gfx_hint(hx, hy, 'B', T("Back"), F_TEXT_2);
 }
 
 static void draw_fresh(uint32_t width, uint32_t height, const char *app, int stats_mode)
@@ -584,27 +585,27 @@ static void draw_fresh(uint32_t width, uint32_t height, const char *app, int sta
     fresh_panel(width, height, h, &x, &y);
     const int32_t left = (int32_t)x + F_PAD;
     const float rw = F_W - 2.0f * F_PAD;
-    static const char *const mode_names[STATS_MODES] = { "Off", "Compact", "Detailed" };
+    static const char *const mode_names[STATS_MODES] = { N_("Off"), N_("Compact"), N_("Detailed") };
     float ry = y + F_PAD;
     for (int r = FR_RESUME; r <= FR_STATS; r++, ry += F_ROW + F_GAP) {
         const bool on = fr_row == r;
         const uint32_t ink = fresh_row((float)left, ry, rw, on, r == FR_RESUME, false);
         const int32_t ty = (int32_t)ry + (F_ROW - 20) / 2, right = left + (int32_t)rw - 18;
-        static const char *const labels[FR_ROWS] = { "Resume", "Mouse and keyboard", "Stats", NULL, NULL };
-        gfx_text(left + 18, ty, 1, ink, labels[r]);
+        static const char *const labels[FR_ROWS] = { N_("Resume"), N_("Mouse and keyboard"), N_("Stats"), NULL, NULL };
+        gfx_text(left + 18, ty, 1, ink, T(labels[r]));
         if (r == FR_MORE) {
             gfx_text_right(right, ty, 1, on ? F_TEXT : F_TEXT_3, "\xE2\x80\xBA");
             if (mouse_on)   /* while it's on, say so here */
-                gfx_text_right(right - 22, ty, 1, THEME_ACCENT, "Mouse on");
+                gfx_text_right(right - 22, ty, 1, THEME_ACCENT, T("Mouse on"));
         } else if (r == FR_STATS) {
             int32_t vr = right;
             if (on) {
                 gfx_text_right(vr, ty, 1, F_TEXT_3, "\xE2\x96\xB6");
                 vr -= gfx_text_width("\xE2\x96\xB6", 1) + 12;
             }
-            gfx_text_right(vr, ty, 1, on ? F_TEXT : F_TEXT_2, mode_names[stats_mode]);
+            gfx_text_right(vr, ty, 1, on ? F_TEXT : F_TEXT_2, T(mode_names[stats_mode]));
             if (on)
-                gfx_text_right(vr - gfx_text_width(mode_names[stats_mode], 1) - 12, ty, 1, F_TEXT_3,
+                gfx_text_right(vr - gfx_text_width(T(mode_names[stats_mode]), 1) - 12, ty, 1, F_TEXT_3,
                                "\xE2\x97\x80");
         }
     }
@@ -618,8 +619,8 @@ static void draw_fresh(uint32_t width, uint32_t height, const char *app, int sta
             gfx_rect((float)left - 2.0f, ry - 2.0f, rw + 4.0f, LEAVE_H + 4.0f, 18.0f, F_EDGE);
             gfx_rect((float)left, ry, rw, LEAVE_H, 16.0f, F_SELECTED);
         }
-        gfx_text(left + 18, (int32_t)ry + 10, 1, on ? F_TEXT : F_TEXT_2, "Leave stream");
-        fresh_small(left + 18, (int32_t)ry + 36, on ? F_TEXT_2 : F_TEXT_3, "The game keeps running on the PC");
+        gfx_text(left + 18, (int32_t)ry + 10, 1, on ? F_TEXT : F_TEXT_2, T("Leave stream"));
+        fresh_small(left + 18, (int32_t)ry + 36, on ? F_TEXT_2 : F_TEXT_3, T("The game keeps running on the PC"));
         ry += LEAVE_H + F_GAP;
     }
     /* Quit: A held fills it, and the game closes when it's full. */
@@ -630,26 +631,26 @@ static void draw_fresh(uint32_t width, uint32_t height, const char *app, int sta
     }
     char line[112], quit[128];
     gfx_fit_width(line, sizeof line, app, 1, F_W - 2 * F_PAD - 110);
-    snprintf(quit, sizeof quit, "Quit %s", line);
+    snprintf(quit, sizeof quit, T("Quit %s"), line);
     gfx_text(left + 18, (int32_t)ry + (F_ROW - 20) / 2, 1, ink, quit);
     ry += F_ROW + F_GAP;
 
     static const char *const notes[FR_ROWS] = {
-        "Back to the game. B does it too, or the button that opened this menu.",
-        "The controller as the PC's mouse, typing, and keys like Esc and Alt + Tab.",
-        "What shows over the game: left and right change it.",
-        "Back to Moonlight's menus. Start streaming picks the game up where you left it.",
-        "Hold A for a second: closes the game on the PC.",
+        N_("Back to the game. B does it too, or the button that opened this menu."),
+        N_("The controller as the PC's mouse, typing, and keys like Esc and Alt + Tab."),
+        N_("What shows over the game: left and right change it."),
+        N_("Back to Moonlight's menus. Start streaming picks the game up where you left it."),
+        N_("Hold A for a second: closes the game on the PC."),
     };
     char wrapped[256];
-    gfx_wrap(wrapped, sizeof wrapped, notes[fr_row], 50);
+    gfx_wrap(wrapped, sizeof wrapped, T(notes[fr_row]), 50);
     fresh_small(left + 4, (int32_t)ry + 6, F_TEXT_3, wrapped);
 
     const int32_t hy = (int32_t)(y + h) - 34;
     gfx_rect((float)left, (float)hy - 30.0f, rw, 1.0f, 0.0f, F_LINE);
     int32_t hx = left;
-    hx += gfx_hint(hx, hy, 'A', fr_row == FR_QUIT ? "Hold to quit" : "Choose", F_TEXT_2) + 4;
-    gfx_hint(hx, hy, 'B', "Resume", F_TEXT_2);
+    hx += gfx_hint(hx, hy, 'A', fr_row == FR_QUIT ? T("Hold to quit") : T("Choose"), F_TEXT_2) + 4;
+    gfx_hint(hx, hy, 'B', T("Resume"), F_TEXT_2);
 }
 
 void overlay_draw(uint32_t width, uint32_t height, const char *app, int stats_mode)
@@ -673,18 +674,18 @@ void overlay_draw(uint32_t width, uint32_t height, const char *app, int stats_mo
     gfx_rect(x + 1.0f, y + 1.0f, CARD_W - 2.0f, card_h - 2.0f, THEME_RADIUS - 1, THEME_SURFACE);
 
     const int32_t left = (int32_t)x + 32;
-    gfx_text(left, (int32_t)y + 30, 2, THEME_TEXT, pc_page ? "Mouse and keys" : "Stream menu");
+    gfx_text(left, (int32_t)y + 30, 2, THEME_TEXT, pc_page ? T("Mouse and keys") : T("Stream menu"));
     char line[96];
     gfx_fit(line, sizeof line, app, 40);
     gfx_text(left, (int32_t)y + 74, 1, THEME_ACCENT_TEXT, line);
 
     int32_t hx = left;
     const int32_t hy = (int32_t)(y + card_h) - 36;
-    hx += gfx_hint(hx, hy, 'A', "Choose", THEME_TEXT_2);
-    hx += gfx_hint(hx, hy, 'B', pc_page ? "Back" : "Resume", THEME_TEXT_2);
+    hx += gfx_hint(hx, hy, 'A', T("Choose"), THEME_TEXT_2);
+    hx += gfx_hint(hx, hy, 'B', pc_page ? T("Back") : T("Resume"), THEME_TEXT_2);
     if (!pc_page) {   /* the two things wanted most often, a press away */
-        hx += gfx_hint(hx, hy, 'X', "Mouse", mouse_on ? THEME_ACCENT_TEXT : THEME_TEXT_2);
-        gfx_hint(hx, hy, 'Y', "Type", THEME_TEXT_2);
+        hx += gfx_hint(hx, hy, 'X', T("Mouse"), mouse_on ? THEME_ACCENT_TEXT : THEME_TEXT_2);
+        gfx_hint(hx, hy, 'Y', T("Type"), THEME_TEXT_2);
     }
     if (pc_page) {
         draw_pc(left, y);
@@ -693,17 +694,17 @@ void overlay_draw(uint32_t width, uint32_t height, const char *app, int stats_mo
 
     char quit[112];
     gfx_fit(line, sizeof line, app, 14);
-    snprintf(quit, sizeof quit, "Quit %s", line);
-    static const char *const mode_names[STATS_MODES] = { "Off", "Compact", "Detailed" };
+    snprintf(quit, sizeof quit, T("Quit %s"), line);
+    static const char *const mode_names[STATS_MODES] = { N_("Off"), N_("Compact"), N_("Detailed") };
     char stats[48];
-    snprintf(stats, sizeof stats, "Stats: %s", mode_names[stats_mode]);
-    const char *labels[ITEMS] = { "Resume", "Mouse and keys", stats, "Main menu", quit };
-    const char *notes[ITEMS] = { "Back to the game.",
-                                 "Use the controller as the PC's mouse, type text, or press Esc, Alt + Tab and other "
-                                 "keys.",
-                                 "What shows over the game: left and right change it.",
-                                 "The app keeps running on the PC: Connect resumes it.",
-                                 "Closes the app on the PC, then returns to the main menu." };
+    snprintf(stats, sizeof stats, T("Stats: %s"), T(mode_names[stats_mode]));
+    const char *labels[ITEMS] = { N_("Resume"), N_("Mouse and keys"), stats, N_("Main menu"), quit };
+    const char *notes[ITEMS] = { N_("Back to the game."),
+                                 N_("Use the controller as the PC's mouse, type text, or press Esc, Alt + Tab and other "
+                                 "keys."),
+                                 N_("What shows over the game: left and right change it."),
+                                 N_("The app keeps running on the PC: Connect resumes it."),
+                                 N_("Closes the app on the PC, then returns to the main menu.") };
     float by = y + 116.0f;
     const float bw = CARD_W - 64.0f;
     draw_highlight((float)left, by + (float)selected * (BUTTON_H + BUTTON_GAP), bw, BUTTON_H,
@@ -713,7 +714,7 @@ void overlay_draw(uint32_t width, uint32_t height, const char *app, int stats_mo
         const uint32_t ink = i == ITEM_QUIT ? THEME_TEXT : THEME_ON_ACCENT;   /* white on red, black on orange */
         const int32_t right = left + (int32_t)bw, arrow_y = (int32_t)by + (BUTTON_H - 20) / 2;
         gfx_text(left + 22, (int32_t)by + (BUTTON_H - 40) / 2, 2,
-                 on ? ink : i == ITEM_QUIT ? 0xFFFF8A80 : THEME_TEXT_2, labels[i]);
+                 on ? ink : i == ITEM_QUIT ? 0xFFFF8A80 : THEME_TEXT_2, T(labels[i]));
         if (i == ITEM_STATS && on) {   /* arrows: left and right change it */
             gfx_text(right - 48, arrow_y, 1, ink, "\xE2\x97\x80");
             gfx_text(right - 26, arrow_y, 1, ink, "\xE2\x96\xB6");
@@ -721,8 +722,8 @@ void overlay_draw(uint32_t width, uint32_t height, const char *app, int stats_mo
         if (i == ITEM_PC) {   /* it opens a page; mouse mode shows here while it is on */
             gfx_text(right - 26, arrow_y, 1, on ? ink : THEME_TEXT_3, "\xE2\x96\xB6");
             if (mouse_on)
-                gfx_text_right(right - 40, arrow_y, 1, on ? ink : THEME_ACCENT_TEXT, "Mouse on");
+                gfx_text_right(right - 40, arrow_y, 1, on ? ink : THEME_ACCENT_TEXT, T("Mouse on"));
         }
     }
-    draw_note(left, (int32_t)by + 4, notes[selected]);
+    draw_note(left, (int32_t)by + 4, T(notes[selected]));
 }

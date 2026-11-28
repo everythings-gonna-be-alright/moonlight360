@@ -170,12 +170,12 @@ static void f_glow(uint32_t rgb, float strength)
 static const char *f_places(const char *text)
 {
     static const char *const swaps[][2] = {
-        { "(Network tab)", "(Settings, PC)" },
-        { "(Video tab)", "(Settings, Quality)" },
-        { "(Play tab)", "(Settings, PC)" },
-        { "(Other tab)", "(Settings, Advanced)" },
-        { "and that Host PC is its address", "and that it's the PC at the top right" },
-        { "App, on this tab.", "Y, All apps." },
+        { N_("(Network tab)"), N_("(Settings, PC)") },
+        { N_("(Video tab)"), N_("(Settings, Quality)") },
+        { N_("(Play tab)"), N_("(Settings, PC)") },
+        { N_("(Other tab)"), N_("(Settings, Advanced)") },
+        { N_("and that Host PC is its address"), N_("and that it's the PC at the top right") },
+        { N_("App, on this tab."), N_("Y, All apps.") },
     };
     static char buffers[2][768];
     static int next;
@@ -185,12 +185,15 @@ static const char *f_places(const char *text)
     next ^= 1;
     snprintf(out, sizeof buffers[0], "%s", text);
     for (size_t i = 0; i < sizeof swaps / sizeof swaps[0]; i++) {
-        char *at = strstr(out, swaps[i][0]);
+        /* In the language in use: each translation keeps these phrases as their own translations
+         * (dev/lang/gen.py checks it). */
+        const char *from = T(swaps[i][0]), *to = T(swaps[i][1]);
+        char *at = strstr(out, from);
         if (!at)
             continue;
         char rest[768];
-        snprintf(rest, sizeof rest, "%s", at + strlen(swaps[i][0]));
-        snprintf(at, sizeof buffers[0] - (size_t)(at - out), "%s%s", swaps[i][1], rest);
+        snprintf(rest, sizeof rest, "%s", at + strlen(from));
+        snprintf(at, sizeof buffers[0] - (size_t)(at - out), "%s%s", to, rest);
     }
     return out;
 }
@@ -229,10 +232,10 @@ static void f_airplay_chip(int32_t right, int32_t cy, int32_t room, const Airpla
     enum { MARK = 20, GAP = 6, PAD = 12 };   /* MARK: ICON_AIRPLAY_SMALL's square */
     char label[48];
     if (connected)
-        gfx_fit(label, sizeof label, v->sender[0] ? v->sender : "Phone", 14);
+        gfx_fit(label, sizeof label, v->sender[0] ? v->sender : T("Phone"), 14);
     else
         snprintf(label, sizeof label, "%s", v->state == AIRPLAY_READY ? "AirPlay"
-                                          : v->state == AIRPLAY_FAILED ? "AirPlay off" : "AirPlay\xE2\x80\xA6");
+                                          : v->state == AIRPLAY_FAILED ? T("AirPlay off") : "AirPlay\xE2\x80\xA6");
     const uint32_t ink = connected ? F_TEXT : v->state == AIRPLAY_FAILED ? F_ERROR_TEXT : F_TEXT_2;
     const int32_t cw = PAD + MARK + GAP + f_small_width(label) + PAD + 2;
     if (cw > room)
@@ -243,7 +246,7 @@ static void f_airplay_chip(int32_t right, int32_t cy, int32_t room, const Airpla
     /* Connected: the device, by its model (a tablet for an iPad, a laptop for a Mac, else a phone). */
     const Icon mark = !connected                         ? ICON_AIRPLAY_SMALL
                       : !strncmp(v->model, "iPad", 4)    ? ICON_TABLET_SMALL
-                      : !strncmp(v->model, "Mac", 3)     ? ICON_LAPTOP_SMALL
+                      : !strncmp(v->model, T("Mac"), 3)     ? ICON_LAPTOP_SMALL
                                                          : ICON_PHONE_SMALL;
     icon_draw(mark, bx + PAD, (float)(cy - MARK / 2), F_FADE(ink));
     f_small((int32_t)bx + PAD + MARK + GAP, cy - 8, F_FADE(ink), label);
@@ -261,7 +264,7 @@ static void f_airplay_corner(int32_t right, int32_t cy, int32_t left)
     if (connected != was_connected) {
         was_connected = connected;
         since = gfx_frame();
-        snprintf(news, sizeof news, "%s %s", v.sender[0] ? v.sender : "Phone", connected ? "connected" : "disconnected");
+        snprintf(news, sizeof news, connected ? T("%s connected") : T("%s disconnected"), v.sender[0] ? v.sender : T("Phone"));
     }
     const int32_t room = right - left;
     const uint32_t age = since ? gfx_frame() - since : (uint32_t)-1;
@@ -300,11 +303,11 @@ static void f_header(int place, bool pc)
     const int32_t cy = THEME_HEADER_Y + 22;
     ui_draw_wordmark(THEME_LEFT, cy);
 
-    static const char *const names[3] = { "Play", "Settings", "About" };
+    static const char *const names[3] = { N_("Play"), N_("Settings"), N_("About") };
     enum { PAD = 18, END = 34 };
     int32_t w = 2 * END;
     for (int i = 0; i < 3; i++)
-        w += gfx_text_width(names[i], 1) + 2 * PAD;
+        w += gfx_text_width(T(names[i]), 1) + 2 * PAD;
     const int32_t x0 = 640 - w / 2;
     gfx_rect((float)x0, (float)cy - 22.0f, (float)w, 44.0f, 22.0f, F_SURFACE);
     f_small(x0 + 12, cy - 8, F_TEXT_3, "LB");
@@ -313,7 +316,7 @@ static void f_header(int place, bool pc)
     static float pill_x = -1.0f, pill_w;
     int32_t x = x0 + END;
     for (int i = 0; i < 3; i++) {
-        const int32_t iw = gfx_text_width(names[i], 1) + 2 * PAD;
+        const int32_t iw = gfx_text_width(T(names[i]), 1) + 2 * PAD;
         if (i == place) {
             pill_x = pill_x < 0.0f ? (float)x : approach(pill_x, (float)x);
             pill_w = pill_w <= 0.0f ? (float)iw : approach(pill_w, (float)iw);
@@ -323,8 +326,8 @@ static void f_header(int place, bool pc)
     gfx_rect(pill_x, (float)cy - 18.0f, pill_w, 36.0f, 18.0f, F_BUTTON);
     x = x0 + END;
     for (int i = 0; i < 3; i++) {
-        const int32_t iw = gfx_text_width(names[i], 1) + 2 * PAD;
-        gfx_text(x + PAD, cy - 11, 1, i == place ? F_ON_BUTTON : F_TEXT_2, names[i]);
+        const int32_t iw = gfx_text_width(T(names[i]), 1) + 2 * PAD;
+        gfx_text(x + PAD, cy - 11, 1, i == place ? F_ON_BUTTON : F_TEXT_2, T(names[i]));
         x += iw;
     }
 
@@ -506,7 +509,7 @@ static void f_draw_shelf(const FApp *shelf, int n, bool focus, int at)
     if (!config->host[0])
         return;
     if (n)
-        f_small(F_LEFT, F_SHELF_Y - 32, F_TEXT_3, "Recent");
+        f_small(F_LEFT, F_SHELF_Y - 32, F_TEXT_3, T("Recent"));
     for (int i = 0; i <= n; i++) {
         const bool on = focus && i == at;
         const float x = F_LEFT + (float)i * (F_TILE_W + F_TILE_GAP), y = F_SHELF_Y - (on ? 8.0f : 0.0f);
@@ -520,8 +523,8 @@ static void f_draw_shelf(const FApp *shelf, int n, bool focus, int at)
         gfx_rect(x, y, F_TILE_W, F_TILE_H, 12.0f, on ? F_SELECTED : F_BORDER);
         gfx_rect(x + 1.0f, y + 1.0f, F_TILE_W - 2.0f, F_TILE_H - 2.0f, 11.0f, on ? F_SELECTED : F_SURFACE);
         icon_draw(ICON_APP, x + (F_TILE_W - ICON_SIZE) / 2.0f, y + 44.0f, on ? F_TEXT : F_TEXT_2);
-        f_small((int32_t)x + (F_TILE_W - f_small_width("All apps")) / 2, (int32_t)y + 86, on ? F_TEXT : F_TEXT_2,
-                "All apps");
+        f_small((int32_t)x + (F_TILE_W - f_small_width(T("All apps"))) / 2, (int32_t)y + 86, on ? F_TEXT : F_TEXT_2,
+                T("All apps"));
     }
 }
 
@@ -545,10 +548,10 @@ static void f_play(void)
     int32_t y = error ? 116 : 150;
     /* The line over the title. */
     if (!host) {
-        f_small(F_LEFT, y, THEME_ACCENT, "WELCOME");
+        f_small(F_LEFT, y, THEME_ACCENT, T("WELCOME"));
     } else if (error) {
         char upper[96];
-        snprintf(upper, sizeof upper, "%s DIDN'T START", config->app);
+        snprintf(upper, sizeof upper, T("%s DIDN'T START"), config->app);
         for (char *c = upper; *c; c++)
             *c = (char)(*c >= 'a' && *c <= 'z' ? *c - 32 : *c);
         gfx_fit_width(line, sizeof line, upper, 1, (int32_t)(F_HERO_W / 0.8f) - 30);
@@ -556,28 +559,30 @@ static void f_play(void)
         gfx_text_center(F_LEFT + 7, y - 2, 1, THEME_BG, "!");
         f_small(F_LEFT + 22, y, F_ERROR_TEXT, line);
     } else {
-        f_small(F_LEFT, y, THEME_ACCENT, browsing ? "PLAYED BEFORE" : "READY TO STREAM");
+        f_small(F_LEFT, y, THEME_ACCENT, browsing ? T("PLAYED BEFORE") : T("READY TO STREAM"));
     }
     y += 22;
 
     /* The title: the app, or what went wrong. */
     const char *title, *advice;
     friendly_error(message, &title, &advice);
-    const char *big = !host ? "Find your PC" : error ? (title ? title : "That didn't work") : name;
+    char shown[640];
+    lang_text(message, shown, sizeof shown);   /* written in English (it is matched above), shown translated */
+    const char *big = !host ? T("Find your PC") : error ? (title ? title : T("That didn't work")) : name;
     const uint32_t scale = gfx_text_width(big, 3) <= F_HERO_W ? 3 : 2;
     gfx_fit_width(line, sizeof line, big, scale, F_HERO_W);
     gfx_text(F_LEFT, y + (scale == 3 ? 0 : 10), scale, F_TEXT, line);
     y += 60 + 16;
 
     if (!host) {
-        y += f_lines(F_LEFT, y, F_TEXT_2, "Moonlight streams games from a PC running Sunshine or Apollo, on the same "
-                                          "network. A looks for it.", 70, 26, false) * 26 + 24;
+        y += f_lines(F_LEFT, y, F_TEXT_2, T("Moonlight streams games from a PC running Sunshine or Apollo, on the same "
+                                          "network. A looks for it."), 70, 26, false) * 26 + 24;
     } else if (error) {
         if (advice)
             y += f_lines(F_LEFT, y, F_TEXT_2, f_places(advice), 72, 26, false) * 26 + 4;
         char raw[256];
         size_t k = 0;
-        for (const char *c = message; *c && k + 1 < sizeof raw; c++)
+        for (const char *c = shown; *c && k + 1 < sizeof raw; c++)
             raw[k++] = *c == '\n' ? ' ' : *c;
         raw[k] = 0;
         gfx_fit_width(line, sizeof line, raw, 1, (int32_t)(F_HERO_W / 0.8f));
@@ -599,19 +604,23 @@ static void f_play(void)
     }
 
     /* The button, and what's under it: the last outcome, or how to reach the stream menu. */
-    const char *label = !host ? ARROW_RIGHT "  Find your PC" : error ? "\xE2\x86\xBB  Try again" : ARROW_RIGHT "  Start streaming";
+    char find[96], start[96], again[96];
+    snprintf(find, sizeof find, ARROW_RIGHT "  %s", T("Find your PC"));
+    snprintf(start, sizeof start, ARROW_RIGHT "  %s", T("Start streaming"));
+    snprintf(again, sizeof again, "\xE2\x86\xBB  %s", T("Try again"));
+    const char *label = !host ? find : error ? again : start;
     f_button(F_LEFT, y, label, f_row == F_ROW_BUTTON);
     y += F_BUTTON_H + 18;
     if (message[0] && !error) {
         char one[512];
         size_t k = 0;
-        for (const char *c = message; *c && k + 1 < sizeof one; c++)
+        for (const char *c = shown; *c && k + 1 < sizeof one; c++)
             one[k++] = *c == '\n' ? ' ' : *c;
         one[k] = 0;
         gfx_fit_width(line, sizeof line, one, 1, (int32_t)(F_HERO_W / 0.8f));
         f_small(F_LEFT, y, F_TEXT_2, line);
     } else if (host && !error && y < F_SHELF_Y - 60) {
-        snprintf(line, sizeof line, "While streaming, hold %s for a second to open the stream menu.",
+        snprintf(line, sizeof line, T("While streaming, hold %s for a second to open the stream menu."),
                  menu_combo_name(config->menu_combo));
         f_small(F_LEFT, y, F_TEXT_3, line);
     }
@@ -624,13 +633,13 @@ static void f_play(void)
 /* What a section holds, while the cursor is on it in the list of sections. */
 static const char *const f_section_about[FRESH_TABS] = {
     NULL,
-    "How the stream looks and how quickly it reaches the TV: resolution, frame rate, bitrate and codec, and two "
-    "switches for latency and decoding.",
-    "The PC you stream from, waking it when it sleeps, and reconnecting to the last game when Moonlight opens.",
-    "What opens the stream menu while you play, and whether the controller rumbles.",
-    "Where the game's sound plays, the menus' clicks, and how the sound travels from the PC.",
-    "How the menus look, the Recent row on Play, and the stats over the game.",
-    "Network packets and test switches. Best left as they are unless something's wrong.",
+    N_("How the stream looks and how quickly it reaches the TV: resolution, frame rate, bitrate and codec, and two "
+    "switches for latency and decoding."),
+    N_("The PC you stream from, waking it when it sleeps, and reconnecting to the last game when Moonlight opens."),
+    N_("What opens the stream menu while you play, and whether the controller rumbles."),
+    N_("Where the game's sound plays, the menus' clicks, and how the sound travels from the PC."),
+    N_("How the menus look, the Recent row on Play, and the stats over the game."),
+    N_("Network packets and test switches. Best left as they are unless something's wrong."),
     NULL,
 };
 
@@ -779,7 +788,7 @@ static const char *f_update_hint(void)
 {
     UpdateView v;
     update_get_view(&v);
-    return v.state == UPDATE_READY ? "Restart to install" : "Look now";
+    return v.state == UPDATE_READY ? T("Restart to install") : T("Look now");
 }
 
 /* A row's value as text; *warn when it hurts. */
@@ -801,24 +810,25 @@ static void f_value_text(int item, char *out, size_t size, bool *warn)
         snprintf(out, size, "%s", config->codec == CODEC_MPEG2 ? "MPEG-2 \xC2\xB7 best quality" : "H.264");
         break;
     case ITEM_STATS: {
-        static const char *const names[STATS_MODES] = { "Off", "Compact", "Detailed" };
-        snprintf(out, size, "%s", names[config->stats_mode]);
+        static const char *const names[STATS_MODES] = { N_("Off"), N_("Compact"), N_("Detailed") };
+        snprintf(out, size, "%s", T(names[config->stats_mode]));
         break;
     }
     case ITEM_HUD_CORNER: {
-        static const char *const corners[HUD_CORNERS] = { "Top left", "Top right", "Bottom left", "Bottom right" };
-        snprintf(out, size, "%s", corners[config->hud_corner]);
+        static const char *const corners[HUD_CORNERS] = { N_("Top left"), N_("Top right"), N_("Bottom left"), N_("Bottom right") };
+        snprintf(out, size, "%s", T(corners[config->hud_corner]));
         break;
     }
     case ITEM_HUD_SIZE: {
-        static const char *const sizes[HUD_SIZES] = { "Small", "Medium", "Large" };
-        snprintf(out, size, "%s", sizes[config->hud_size]);
+        static const char *const sizes[HUD_SIZES] = { N_("Small"), N_("Medium"), N_("Large") };
+        snprintf(out, size, "%s", T(sizes[config->hud_size]));
         break;
     }
     case ITEM_MENU_COMBO: snprintf(out, size, "Hold %s", menu_combo_name(config->menu_combo)); break;
-    case ITEM_THEME: snprintf(out, size, "%s", theme->name); break;
-    case ITEM_LOOK: snprintf(out, size, "%s", config->look == LOOK_CLASSIC ? "Classic" : "Fresh"); break;
-    case ITEM_PLAY_PICTURE: snprintf(out, size, "%s", config->play_moon ? "Moon" : "Cover"); break;
+    case ITEM_THEME: snprintf(out, size, "%s", T(theme->name)); break;
+    case ITEM_LOOK: snprintf(out, size, "%s", config->look == LOOK_CLASSIC ? T("Classic") : T("Fresh")); break;
+    case ITEM_LANGUAGE: snprintf(out, size, "%s", language_name()); break;
+    case ITEM_PLAY_PICTURE: snprintf(out, size, "%s", config->play_moon ? T("Moon") : T("Cover")); break;
     case ITEM_AUDIO_ON_HOST: snprintf(out, size, "%s", config->audio_on_host ? "PC" : "Xbox"); break;
     case ITEM_AUDIO_PACKETS:
         snprintf(out, size, "%d ms", config->audio_packet_ms);
@@ -827,9 +837,9 @@ static void f_value_text(int item, char *out, size_t size, bool *warn)
     case ITEM_PACKET_SIZE: snprintf(out, size, "%d bytes", config->packet_size); break;
     case ITEM_SLICES: snprintf(out, size, "%d", config->slices); break;
     case ITEM_VIDEO_TEST: {
-        static const char *const modes[3] = { "Full", "No drawing", "No decoding" };
+        static const char *const modes[3] = { N_("Full"), N_("No drawing"), N_("No decoding") };
         const int now = !config->decode ? 2 : !config->draw ? 1 : 0;
-        snprintf(out, size, "%s", modes[now]);
+        snprintf(out, size, "%s", T(modes[now]));
         *warn = now != 0;
         break;
     }
@@ -858,7 +868,7 @@ static void f_value_text(int item, char *out, size_t size, bool *warn)
         else if (v.state == UPDATE_FAILED)
             snprintf(out, size, "Didn't work");
         else
-            snprintf(out, size, "Version " APP_VERSION);
+            snprintf(out, size, T("Version %s"), APP_VERSION);
         *warn = v.state == UPDATE_FAILED;
         break;
     }
@@ -869,8 +879,8 @@ static void f_value_text(int item, char *out, size_t size, bool *warn)
 /* A small heading over row i of a section, or NULL. */
 static const char *f_heading(int t, int i)
 {
-    if (t == 5 && i == 4)
-        return "STATS OVER THE GAME";
+    if (t == 5 && i == 5)
+        return T("STATS OVER THE GAME");
     return NULL;
 }
 
@@ -910,14 +920,14 @@ static void f_draw_latency(int32_t x, int32_t y)
     const float h = lean ? 124.0f : 100.0f;
     gfx_rect((float)x, (float)y, W, h, 18.0f, F_SURFACE);
     char line[96];
-    f_small(x + 20, y + 14, F_TEXT_3, "ESTIMATED LATENCY, PC TO TV");
+    f_small(x + 20, y + 14, F_TEXT_3, T("ESTIMATED LATENCY, PC TO TV"));
     snprintf(line, sizeof line, "~%.0f ms", l.total);
     gfx_text_right(x + W - 20, y + 10, 1, F_TEXT, line);
     /* The parts, one bar, and their numbers under it. */
     const float bx = (float)x + 20.0f, bw = W - 40.0f, by = (float)y + 40.0f;
     const float parts[4] = { l.pc, l.net, l.decode, l.display };
     const uint32_t colours[4] = { 0xFF8B8B93, 0xFF3D8BFF, THEME_ACCENT, 0xFF9D74FF };
-    static const char *const names[4] = { "PC", "Network", "Decode", "TV" };
+    static const char *const names[4] = { N_("PC"), N_("Network"), N_("Decode"), "TV" };
     const float sum = l.pc + l.net + l.decode + l.display;
     float at = bx;
     for (int i = 0; i < 4; i++) {
@@ -928,20 +938,20 @@ static void f_draw_latency(int32_t x, int32_t y)
     int32_t lx = x + 20;
     for (int i = 0; i < 4; i++) {
         gfx_circle((float)lx + 4.0f, by + 22.0f, 4.0f, colours[i]);
-        snprintf(line, sizeof line, "%s %.0f", names[i], parts[i]);
+        snprintf(line, sizeof line, "%s %.0f", T(names[i]), parts[i]);
         f_small(lx + 13, (int32_t)by + 14, F_TEXT_2, line);
         lx += 14 + f_small_width(line) + 18;
     }
     /* Whether decoding keeps up. */
     const bool fits = l.decode <= l.budget;
-    snprintf(line, sizeof line, fits ? "Decoding keeps up: %.0f of %.1f ms a frame%s"
-                                     : "Decoding is too slow: %.0f of %.1f ms a frame, frames will drop%s",
+    snprintf(line, sizeof line, fits ? T("Decoding keeps up: %.0f of %.1f ms a frame%s")
+                                     : T("Decoding is too slow: %.0f of %.1f ms a frame, frames will drop%s"),
              l.decode, l.budget, on_wifi ? "  \xC2\xB7  Wi-Fi" : "");
     gfx_circle((float)x + 24.0f, (float)y + 84.0f, 4.0f, fits ? F_GOOD : THEME_WARN);
     f_small(x + 34, y + 76, fits ? F_TEXT_2 : THEME_WARN, line);
     if (lean) {
         gfx_circle((float)x + 24.0f, (float)y + 106.0f, 4.0f, THEME_WARN);
-        f_small(x + 34, y + 98, THEME_WARN, "1080p60 needs a lean stream: Software encoder, ultrafast");
+        f_small(x + 34, y + 98, THEME_WARN, T("1080p60 needs a lean stream: Software encoder, ultrafast"));
     }
 }
 
@@ -960,7 +970,7 @@ static void f_settings(void)
             gfx_rect(F_RAIL_X, y + 14.0f, 3.0f, 20.0f, 1.5f, THEME_ACCENT);
         }
         icon_draw(icons[t], F_RAIL_X + 16.0f, y + 9.0f, on ? F_TEXT : F_TEXT_3);
-        gfx_text(F_RAIL_X + 16 + ICON_SIZE + 12, (int32_t)y + 14, 1, on ? F_TEXT : F_TEXT_3, tabs[t].name);
+        gfx_text(F_RAIL_X + 16 + ICON_SIZE + 12, (int32_t)y + 14, 1, on ? F_TEXT : F_TEXT_3, T(tabs[t].name));
     }
 
     /* The rows. */
@@ -1026,8 +1036,8 @@ static void f_settings(void)
     gfx_rect(F_PANEL_X, F_TOP, F_PANEL_W, F_PANEL_H, 22.0f, F_SURFACE);
     const int32_t px = F_PANEL_X + 28;
     if (f_in_rail) {
-        gfx_text(px, F_TOP + 26, 2, F_TEXT, tabs[tab].name);
-        f_lines(px, F_TOP + 26 + 40 + 18, F_TEXT_2, f_section_about[tab], 37, 26, false);
+        gfx_text(px, F_TOP + 26, 2, F_TEXT, T(tabs[tab].name));
+        f_lines(px, F_TOP + 26 + 40 + 18, F_TEXT_2, T(f_section_about[tab]), 37, 26, false);
         return;
     }
     gfx_text(px, F_TOP + 26, 2, F_TEXT, item_label(item));
@@ -1088,9 +1098,9 @@ void menu_draw_progress_fresh(uint32_t width, uint32_t height, const char *title
 
     char line[160];
     int32_t y = 150;
-    f_small(F_LEFT, y, THEME_ACCENT, "CONNECTING");
+    f_small(F_LEFT, y, THEME_ACCENT, T("CONNECTING"));
     snprintf(line, sizeof line, "%u s", (unsigned)((now - started) / 60));
-    f_small(F_LEFT + f_small_width("CONNECTING") + 14, y, F_TEXT_3, line);
+    f_small(F_LEFT + f_small_width(T("CONNECTING")) + 14, y, F_TEXT_3, line);
     y += 22;
     const uint32_t scale = gfx_text_width(title, 3) <= F_HERO_W ? 3 : 2;
     gfx_fit_width(line, sizeof line, title, scale, F_HERO_W);
@@ -1104,7 +1114,7 @@ void menu_draw_progress_fresh(uint32_t width, uint32_t height, const char *title
     int32_t widths[MAX_STEPS] = { 0 }, total = 0;
     float dots[MAX_STEPS] = { 0 };
     for (int i = 0; i < count; i++)
-        total += widths[i] = 22 + 10 + f_small_width(names[i]);
+        total += widths[i] = 22 + 10 + f_small_width(T(names[i]));
     const int32_t gap = count > 1 ? (700 - total) / (count - 1) : 0;
     for (int i = 0, x = F_LEFT; i < count; i++) {
         dots[i] = (float)x + 11.0f;
@@ -1150,15 +1160,15 @@ void menu_draw_progress_fresh(uint32_t width, uint32_t height, const char *title
             gfx_circle(dx, cy, r, F_GOOD);
             gfx_text_center((int32_t)dx, (int32_t)cy - 10, 1, (uint32_t)(k * 255.0f) << 24 | (THEME_BG & 0x00FFFFFF),
                             "\xE2\x9C\x93");
-            f_small(lx, (int32_t)cy - 8, F_TEXT_2, names[i]);
+            f_small(lx, (int32_t)cy - 8, F_TEXT_2, T(names[i]));
         } else if (i == current) {
             /* Under way: the spinner's orange dots, going round, nothing around them. */
             gfx_spinner(dx, cy, 9.0f, THEME_ACCENT);
-            f_small(lx, (int32_t)cy - 8, F_TEXT, names[i]);
+            f_small(lx, (int32_t)cy - 8, F_TEXT, T(names[i]));
         } else {
             gfx_circle(dx, cy, 11.0f, F_TRACK);
             gfx_circle(dx, cy, 9.0f, THEME_BG);
-            f_small(lx, (int32_t)cy - 8, 0xFF5A5A62, names[i]);
+            f_small(lx, (int32_t)cy - 8, 0xFF5A5A62, T(names[i]));
         }
     }
 
@@ -1175,7 +1185,7 @@ void menu_draw_progress_fresh(uint32_t width, uint32_t height, const char *title
 
     FApp shelf[CONFIG_RECENT];
     f_draw_shelf(shelf, f_shelf(shelf), false, 0);
-    static const char *const labels[] = { "Exit" };
+    static const char *const labels[] = { N_("Exit") };
     ui_draw_hints("K", labels);
 }
 
@@ -1198,11 +1208,11 @@ static void fresh_draw_menu(uint32_t width, uint32_t height)
         f_header(0, false);
         if (finder_open) {
             draw_finder();
-            static const char *const labels[] = { "Choose", "Back", "Type an address", "Search again" };
+            static const char *const labels[] = { N_("Choose"), N_("Back"), N_("Type an address"), N_("Search again") };
             ui_draw_hints("ABXY", labels);
         } else {
             draw_picker();
-            static const char *const labels[] = { "Choose", "Back", "Type a name", "Refresh" };
+            static const char *const labels[] = { N_("Choose"), N_("Back"), N_("Type a name"), N_("Refresh") };
             ui_draw_hints("ABXY", labels);
         }
         return;
@@ -1237,43 +1247,43 @@ static void fresh_draw_menu(uint32_t width, uint32_t height)
         FApp shelf[CONFIG_RECENT];
         const int n = f_shelf(shelf);
         if (!config->host[0]) {
-            static const char *const labels[] = { "Find your PC", NULL, "Settings", "Exit" };
+            static const char *const labels[] = { N_("Find your PC"), NULL, N_("Settings"), N_("Exit") };
             ui_draw_hints("ALRK", labels);
         } else if (f_row == F_ROW_SHELF && f_shelf_index < n) {
-            static const char *const labels[] = { "Stream it", "Remove", "Back" };
+            static const char *const labels[] = { N_("Stream it"), N_("Remove"), N_("Back") };
             ui_draw_hints("AXB", labels);
         } else if (f_row == F_ROW_SHELF) {
-            static const char *const labels[] = { "All apps", "Back" };
+            static const char *const labels[] = { N_("All apps"), N_("Back") };
             ui_draw_hints("AB", labels);
         } else if (f_row == F_ROW_CHIP) {
-            static const char *const labels[] = { "Quality settings", "Back" };
+            static const char *const labels[] = { N_("Quality settings"), N_("Back") };
             ui_draw_hints("AB", labels);
         } else {
             const bool error = message[0] && message_is_error(message);
-            const char *const labels[] = { error ? "Try again" : "Stream", "All apps", "Change PC", NULL, "Settings",
-                                           "Exit" };
+            const char *const labels[] = { error ? N_("Try again") : N_("Stream"), N_("All apps"), N_("Change PC"), NULL, N_("Settings"),
+                                           N_("Exit") };
             ui_draw_hints("AYXLRK", labels);
         }
     } else if (tabs[tab].count == 0) {
         if (config->logging) {
-            const char *const labels[] = { "Back", about_log ? "Credits" : "Show log", NULL, "Play \xC2\xB7 Settings" };
+            const char *const labels[] = { N_("Back"), about_log ? N_("Credits") : N_("Show log"), NULL, N_("Play \xC2\xB7 Settings") };
             ui_draw_hints("BYLR", labels);
         } else {
-            static const char *const labels[] = { "Back", NULL, "Play \xC2\xB7 Settings" };
+            static const char *const labels[] = { N_("Back"), NULL, N_("Play \xC2\xB7 Settings") };
             ui_draw_hints("BLR", labels);
         }
     } else if (f_in_rail) {
-        static const char *const labels[] = { "Open", "Play", NULL, "Play \xC2\xB7 About" };
+        static const char *const labels[] = { N_("Open"), N_("Play"), NULL, N_("Play \xC2\xB7 About") };
         ui_draw_hints("ABLR", labels);
     } else {
         const int item = selected_item();
-        const char *const labels[] = { item == ITEM_FORGET ? "Hold to forget"
-                                       : item == ITEM_HOST ? "Choose"
-                                       : item == ITEM_AIRPLAY_NAME ? "Rename"
+        const char *const labels[] = { item == ITEM_FORGET ? N_("Hold to forget")
+                                       : item == ITEM_HOST ? N_("Choose")
+                                       : item == ITEM_AIRPLAY_NAME ? N_("Rename")
                                        : item == ITEM_UPDATE_CHECK ? f_update_hint()
-                                       : is_toggle(item)   ? "Toggle"
-                                                           : "Change",
-                                       "Sections", NULL, "Play \xC2\xB7 About" };
+                                       : is_toggle(item)   ? N_("Toggle")
+                                                           : N_("Change"),
+                                       N_("Sections"), NULL, N_("Play \xC2\xB7 About") };
         ui_draw_hints(item == ITEM_HOST || item == ITEM_FORGET || item == ITEM_AIRPLAY_NAME ||
                               item == ITEM_UPDATE_CHECK || is_toggle(item) ? "ABLR"
                                                                                                                 : "DBLR",
@@ -1345,8 +1355,8 @@ static void f_draw_startup(uint32_t width, uint32_t height)
     const float n = name * fade;
     if (n > 0.0f) {
         const uint32_t na = (uint32_t)(n * 255.0f) << 24;
-        const int32_t w = gfx_text_width("Moonlight 360", 2), x = 640 - w / 2, y = 372 + (int32_t)(12.0f * (1.0f - name));
-        gfx_text(x, y, 2, na | (THEME_TEXT & 0x00FFFFFF), "Moonlight");
-        gfx_text(x + gfx_text_width("Moonlight ", 2), y, 2, na | (THEME_ACCENT & 0x00FFFFFF), "360");
+        const int32_t w = gfx_text_width(T("Moonlight 360"), 2), x = 640 - w / 2, y = 372 + (int32_t)(12.0f * (1.0f - name));
+        gfx_text(x, y, 2, na | (THEME_TEXT & 0x00FFFFFF), T("Moonlight"));
+        gfx_text(x + gfx_text_width(T("Moonlight "), 2), y, 2, na | (THEME_ACCENT & 0x00FFFFFF), "360");
     }
 }

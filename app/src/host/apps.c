@@ -1,4 +1,5 @@
 #include "host/apps.h"
+#include "core/lang.h"
 
 #include <pthread.h>
 #include <stdatomic.h>
@@ -100,7 +101,7 @@ static void *fetch(void *arg)
     (void)arg;
     GS_CLIENT client = gs_new(SESSION_KEY_DIR);
     if (!client) {
-        finish(APPS_FAILED, "Not paired yet: choose Connect once to pair, then pick an app.");
+        finish(APPS_FAILED, T("Not paired yet: choose Connect once to pair, then pick an app."));
         return NULL;
     }
     static SERVER_DATA server;
@@ -116,7 +117,7 @@ static void *fetch(void *arg)
         return NULL;
     }
     if (!server.paired) {
-        finish(APPS_FAILED, "Not paired with this PC yet: choose Connect once to pair, then pick an app.");
+        finish(APPS_FAILED, T("Not paired with this PC yet: choose Connect once to pair, then pick an app."));
         gs_destroy(client);
         return NULL;
     }
@@ -145,7 +146,7 @@ static void *fetch(void *arg)
         free(list);
         list = next;
     }
-    finish(count ? APPS_READY : APPS_FAILED, count ? NULL : "The host lists no apps.");
+    finish(count ? APPS_READY : APPS_FAILED, count ? NULL : T("The host lists no apps."));
     fetch_covers(client, &server);
     gs_destroy(client);
     return NULL;
@@ -176,7 +177,7 @@ void apps_fetch(const char *h)
     pthread_mutex_unlock(&lock);
     thread_started = pthread_create(&thread, NULL, fetch, NULL) == 0;
     if (!thread_started)
-        finish(APPS_FAILED, "Could not start the app list thread.");
+        finish(APPS_FAILED, T("Could not start the app list thread."));
 }
 
 AppsState apps_state(void)

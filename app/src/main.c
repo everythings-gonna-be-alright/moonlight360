@@ -26,6 +26,7 @@
 #include "core/perf.h"
 #include "core/callcount.h"
 #include "core/config.h"
+#include "core/lang.h"
 #include "core/update.h"
 #include "core/version.h"
 #include "stream/input.h"
@@ -485,24 +486,28 @@ static Autotest parse_autotest(Config *c)
     return t;
 }
 
-static const char *const STEP_NAMES[SESSION_STEPS] = { "Reach PC", "Pair", "Start app", "Stream", "Picture" };
+static const char *const STEP_NAMES[SESSION_STEPS] = { N_("Reach PC"), N_("Pair"), N_("Start app"), N_("Stream"),
+                                                       N_("Picture") };
 
 /* The connection's progress: its steps, the one under way with what it's doing. */
 static void draw_progress(uint32_t width, uint32_t height, const Config *config, SessionStep step, const char *detail)
 {
     char title[96], subtitle[160];
     gfx_fit(title, sizeof title, config->app, 22);
-    snprintf(subtitle, sizeof subtitle, "on %s  \xC2\xB7  %d\xC3\x97%d  \xC2\xB7  %d fps  \xC2\xB7  %d Mbps", config->host,
-             config->width, config->height, config->fps, config->bitrate_kbps / 1000);
-    ui_draw_progress(width, height, title, subtitle, STEP_NAMES, SESSION_STEPS, (int)step, detail);
+    snprintf(subtitle, sizeof subtitle, T("on %s  \xC2\xB7  %d\xC3\x97%d  \xC2\xB7  %d fps  \xC2\xB7  %d Mbps"),
+             config->host_name[0] ? config->host_name : config->host, config->width, config->height, config->fps,
+             config->bitrate_kbps / 1000);
+    char translated[512];   /* the session's words, written in English (stream/session.c) */
+    ui_draw_progress(width, height, title, subtitle, STEP_NAMES, SESSION_STEPS, (int)step,
+                     detail ? lang_text(detail, translated, sizeof translated) : NULL);
 }
 
 static void draw_status(uint32_t width, uint32_t height, const SessionView *view, const Config *config, bool stopping)
 {
     if (view->state == SESSION_PAIRING && view->pin[0]) {
-        ui_draw_status(width, height, "Pair with your PC",
-                       "Open Sunshine's web UI on the PC, go to the PIN page and enter this code. "
-                       "Name the device Xbox 360. This is needed once.",
+        ui_draw_status(width, height, T("Pair with your PC"),
+                       T("Open Sunshine's web UI on the PC, go to the PIN page and enter this code. "
+                         "Name the device Xbox 360. This is needed once."),
                        view->pin, true);
         return;
     }
@@ -511,7 +516,9 @@ static void draw_status(uint32_t width, uint32_t height, const SessionView *view
         draw_progress(width, height, config, view->step, view->text);
         return;
     }
-    ui_draw_status(width, height, busy ? "Stopping" : "Stopped", view->text, NULL, busy);
+    char translated[512];
+    ui_draw_status(width, height, busy ? T("Stopping") : T("Stopped"), lang_text(view->text, translated, sizeof translated),
+                   NULL, busy);
 }
 
 /* The picture, or while it hasn't come the connecting screen. In the Fresh look the first picture doesn't cut in: the
@@ -523,7 +530,7 @@ static void draw_picture(uint32_t width, uint32_t height, uint32_t target_width,
     static uint32_t since;
     if (!render_draw(target_width, target_height)) {
         since = 0;
-        draw_progress(width, height, config, SESSION_STEP_PICTURE, "Waiting for the first frame from the PC\xE2\x80\xA6");
+        draw_progress(width, height, config, SESSION_STEP_PICTURE, T("Waiting for the first frame from the PC\xE2\x80\xA6"));
         return;
     }
     if (!ui_fresh())
@@ -626,7 +633,7 @@ static void draw_mirror_help(uint32_t width, uint32_t height, uint32_t age)
     static const struct {
         char button;
         const char *label;
-    } hints[] = { { 'B', "Stop mirroring" }, { 'Y', "Stats" } };
+    } hints[] = { { 'B', N_("Stop mirroring") }, { 'Y', N_("Stats") } };
     enum { HINTS = sizeof hints / sizeof hints[0], PAD = 22, ROW_H = 44, BOTTOM = 32, BUTTON = 28 };
     if (age == 0 || age >= MIRROR_HELP_FRAMES + 2 * MIRROR_HELP_SLIDE)
         return;
@@ -639,14 +646,14 @@ static void draw_mirror_help(uint32_t width, uint32_t height, uint32_t age)
     t = t * t * (3.0f - 2.0f * t);
     int32_t row = -28;   /* as gfx_hint lays them out: button, 8, label, 28 */
     for (int i = 0; i < HINTS; i++)
-        row += BUTTON + 8 + gfx_text_width(hints[i].label, 1) + 28;
+        row += BUTTON + 8 + gfx_text_width(T(hints[i].label), 1) + 28;
     const int32_t w = row + 2 * PAD, x = ((int32_t)width - w) / 2;
     const float rest = (float)((int32_t)height - ROW_H - BOTTOM), drop = (float)(ROW_H + BOTTOM + 8);
     gfx_transform_begin(1.0f, 0.0f, rest, 0.0f, rest + drop * (1.0f - t));
     gfx_rect((float)x, rest, (float)w, ROW_H, ROW_H / 2.0f, 0xD0101014);
     int32_t hx = x + PAD;
     for (int i = 0; i < HINTS; i++)
-        hx += gfx_hint(hx, (int32_t)rest + ROW_H / 2, hints[i].button, hints[i].label, THEME_TEXT);
+        hx += gfx_hint(hx, (int32_t)rest + ROW_H / 2, hints[i].button, T(hints[i].label), THEME_TEXT);
     gfx_scale_end();
 }
 
@@ -790,6 +797,7 @@ int main(void)
     }
     static Config config;
     const bool have_config = config_load(CONFIG_PATH, &config);
+    lang_set((Lang)config.language);
     /* A 1920x1080 picture shown pixel for pixel on a 1080p output, where a 1280x720 one would be scaled up by the
      * console (xsdk's XSDK_DISPLAY_1080P, patches/xsdk-display-1080p.patch); on any other output the SDK falls back
      * to 1280x720 by itself. "display=720" in the dev server's arguments forces 1280x720. Ran on the console on

@@ -1,4 +1,5 @@
 #include "ui/ui.h"
+#include "core/lang.h"
 
 #include "core/config.h"
 
@@ -29,8 +30,8 @@ void ui_draw_wordmark(int32_t x, int32_t cy)
     const float k = 0.75f;
     const int32_t y = cy - 20;
     gfx_scale_begin(k, (float)x, (float)cy);
-    gfx_text(x, y, 2, THEME_TEXT, "Moonlight");
-    gfx_text(x + gfx_text_width("Moonlight ", 2), y, 2, THEME_ACCENT, "360");
+    gfx_text(x, y, 2, THEME_TEXT, T("Moonlight"));
+    gfx_text(x + gfx_text_width(T("Moonlight "), 2), y, 2, THEME_ACCENT, "360");
     gfx_scale_end();
 }
 
@@ -54,8 +55,8 @@ void ui_draw_header(void)
         return;
     }
     gfx_logo(THEME_LEFT, THEME_HEADER_Y, 48.0f);
-    gfx_text(THEME_LEFT + 64, THEME_HEADER_Y + 4, 2, THEME_TEXT, "Moonlight");
-    gfx_text(THEME_LEFT + 64 + gfx_text_width("Moonlight ", 2), THEME_HEADER_Y + 4, 2, THEME_ACCENT_TEXT, "360");
+    gfx_text(THEME_LEFT + 64, THEME_HEADER_Y + 4, 2, THEME_TEXT, T("Moonlight"));
+    gfx_text(THEME_LEFT + 64 + gfx_text_width(T("Moonlight "), 2), THEME_HEADER_Y + 4, 2, THEME_ACCENT_TEXT, "360");
 }
 
 /* Lines of text, each centred on center_x. */
@@ -110,7 +111,7 @@ void ui_draw_status(uint32_t width, uint32_t height, const char *title, const ch
         gfx_spinner((float)cx, (float)(y + PIN_BOX_H + 44), 12.0f, THEME_ACCENT);
     }
 
-    static const char *const labels[] = { "Exit" };
+    static const char *const labels[] = { N_("Exit") };
     ui_draw_hints("K", labels);
 }
 
@@ -140,7 +141,7 @@ void ui_draw_progress(uint32_t width, uint32_t height, const char *title, const 
 
     /* What's being connected: the app, big, and where and how. */
     const int32_t left = (int32_t)x + 44;
-    gfx_text(left, (int32_t)y + 34, 1, THEME_ACCENT_TEXT, "CONNECTING");
+    gfx_text(left, (int32_t)y + 34, 1, THEME_ACCENT_TEXT, T("CONNECTING"));
     gfx_text(left, (int32_t)y + 58, 3, THEME_TEXT, title);
     gfx_text(left, (int32_t)y + 124, 1, THEME_TEXT_2, subtitle);
     char seconds[16];
@@ -177,53 +178,57 @@ void ui_draw_progress(uint32_t width, uint32_t height, const char *title, const 
             gfx_circle(nx, track_y, NODE_R, THEME_TRACK);
             gfx_circle(nx, track_y, NODE_R - 3.0f, THEME_SURFACE);
         }
-        gfx_text_center((int32_t)nx, (int32_t)track_y + NODE_R + 14, 1, label, names[i]);
+        gfx_text_center((int32_t)nx, (int32_t)track_y + NODE_R + 14, 1, label, T(names[i]));
     }
 
     /* What the step under way is doing. */
     const float dy = y + CARD_H - 76.0f;
     gfx_rect(x + 32.0f, dy, CARD_W - 64.0f, 48.0f, 12.0f, THEME_ROW_SELECTED);
     char line[160];
-    gfx_fit(line, sizeof line, detail && detail[0] ? detail : names[current < count ? current : count - 1], 70);
+    gfx_fit(line, sizeof line, detail && detail[0] ? detail : T(names[current < count ? current : count - 1]), 70);
     gfx_circle(x + 58.0f, dy + 24.0f, 5.0f, THEME_ACCENT);
     gfx_text(left + 30, (int32_t)dy + 14, 1, THEME_TEXT_2, line);
 
-    static const char *const labels[] = { "Exit" };
+    static const char *const labels[] = { N_("Exit") };
     ui_draw_hints("K", labels);
 }
 
 /* A small "Stand with Ukraine" badge at the right end of the footer: the flag and the words. */
-static const char UKRAINE_TEXT[] = "Stand with Ukraine";
+static const char *const UKRAINE_TEXT = N_("Stand with Ukraine");
 static const uint32_t UKRAINE_BLUE = 0xFF0057B7, UKRAINE_YELLOW = 0xFFFFD700;
 enum { FLAG_W = 24, FLAG_H = 16, BADGE_GAP = 10 };
 
 static int32_t badge_width(void)
 {
-    return FLAG_W + BADGE_GAP + gfx_text_width(UKRAINE_TEXT, 1);
+    return FLAG_W + BADGE_GAP + gfx_text_width(T(UKRAINE_TEXT), 1);
 }
 
-static void draw_ukraine_badge(void)
+/* hints_end: where the button hints end. A long row of them (a language's longer words) keeps the flag and leaves
+ * out the words. */
+static void draw_ukraine_badge(int32_t hints_end)
 {
     const float cy = (float)(THEME_FOOTER_Y + 14);
-    const float x = (float)(THEME_RIGHT - badge_width());
+    const bool words = hints_end + 24 <= THEME_RIGHT - badge_width();
+    const float x = words ? (float)(THEME_RIGHT - badge_width()) : (float)(THEME_RIGHT - FLAG_W);
     gfx_rect(x, cy - FLAG_H / 2, FLAG_W, FLAG_H / 2, 0.0f, UKRAINE_BLUE);
     gfx_rect(x, cy, FLAG_W, FLAG_H / 2, 0.0f, UKRAINE_YELLOW);
-    gfx_text((int32_t)x + FLAG_W + BADGE_GAP, THEME_FOOTER_Y + 4, 1, THEME_TEXT_3, UKRAINE_TEXT);
+    if (words)
+        gfx_text((int32_t)x + FLAG_W + BADGE_GAP, THEME_FOOTER_Y + 4, 1, THEME_TEXT_3, T(UKRAINE_TEXT));
 }
 
 static int32_t hints_right = THEME_LEFT;
 
 void ui_draw_hints(const char *buttons, const char *const *labels)
 {
-    draw_ukraine_badge();
     gfx_rect(THEME_LEFT, THEME_FOOTER_Y - 18, THEME_RIGHT - THEME_LEFT, 1.0f, 0, THEME_DIVIDER);
     int32_t x = THEME_LEFT;
     for (int i = 0; buttons[i]; i++) {
         if (labels[i])
-            x += gfx_hint(x, THEME_FOOTER_Y + 14, buttons[i], labels[i], THEME_TEXT_2);
+            x += gfx_hint(x, THEME_FOOTER_Y + 14, buttons[i], T(labels[i]), THEME_TEXT_2);
         else   /* a button that shares the next one's label, as LB with RB */
             x += gfx_button(x, THEME_FOOTER_Y + 14, buttons[i]) + 6;
     }
+    draw_ukraine_badge(x);
     hints_right = x;
 }
 
@@ -418,7 +423,7 @@ static float compact_pieces(const HudStats *h, const NetStats *net, CompactText 
         snprintf(ping, sizeof t->ping, "--");
     snprintf(loss, sizeof t->loss, net->loss_pct > 0 ? "%.1f%%" : "0%%", net->loss_pct);
     const uint32_t sep = THEME_TEXT_3, unit = THEME_TEXT_3;
-    const char *const dot = "   \xC2\xB7   ";
+    const char *const dot = T("   \xC2\xB7   ");
     if (h->airplay) {   /* "60 fps · 120 ms · 12.9 Mbit/s": no ping or loss over AirPlay */
         if (h->kbit_s > 0)
             snprintf(ping, sizeof t->ping, "%.1f", h->kbit_s / 1000.0f);
@@ -563,7 +568,7 @@ static void draw_detailed(const HudStats *h, const PerfReadings *perf, const Net
         snprintf(a, sizeof a, "%.0f%s", total, partial ? "+" : "");
     else
         snprintf(a, sizeof a, "--");
-    row_label(x, y, h->airplay ? "Delay" : "Latency");
+    row_label(x, y, h->airplay ? T("Delay") : T("Latency"));
     const Piece lat[] = { { a, total >= 0 ? calm(total_colour(h, total)) : THEME_TEXT_3 }, { " ms", THEME_TEXT_3 } };
     draw_pieces(vx, y, lat, 2);
     draw_latency_graph(gx, (float)y, hist);
@@ -600,14 +605,14 @@ static void draw_detailed(const HudStats *h, const PerfReadings *perf, const Net
         else
             snprintf(a, sizeof a, "--");
         snprintf(b, sizeof b, "%d", h->queued_peak);
-        row_label(x, y, "Stream");
+        row_label(x, y, T("Stream"));
         const Piece air[] = {
             { a, h->kbit_s > 0 ? THEME_TEXT : THEME_TEXT_3 }, { " Mbit/s   ", THEME_TEXT_3 },
             { b, h->queued_peak >= 2 ? THEME_WARN : THEME_TEXT }, { " waiting", THEME_TEXT_3 },
         };
         draw_pieces(vx, y, air, 4);
     } else {
-        row_label(x, y, "Network");
+        row_label(x, y, T("Network"));
         const Piece netp[] = {
             { a, net->rtt_ms >= 0 ? calm(ping_colour(net->rtt_ms)) : THEME_TEXT_3 }, { " ms ping   ", THEME_TEXT_3 },
             { b, calm(loss_colour(net->loss_pct)) }, { " loss", THEME_TEXT_3 },
@@ -628,7 +633,7 @@ static void draw_detailed(const HudStats *h, const PerfReadings *perf, const Net
         snprintf(c, sizeof c, "%.0f\xC2\xB0" "C", perf->temp_cpu);
     /* One hardware thread near 100% is normal (the decode thread); colour the peak only when it is pinned. */
     const uint32_t peak_colour = peak >= 99 ? THEME_ERROR : peak >= 95 ? THEME_WARN : THEME_TEXT_2;
-    row_label(x, y, "CPU");
+    row_label(x, y, T("CPU"));
     const Piece cpu[] = {
         { a, perf->cpu_average >= 0 ? calm(load_colour(perf->cpu_average)) : THEME_TEXT_3 },
         { "   peak ", THEME_TEXT_3 }, { b, peak >= 0 ? peak_colour : THEME_TEXT_3 },
@@ -643,7 +648,7 @@ static void draw_detailed(const HudStats *h, const PerfReadings *perf, const Net
     c[0] = 0;
     if (perf->temp_gpu > 0)
         snprintf(c, sizeof c, "%.0f\xC2\xB0" "C", perf->temp_gpu);
-    row_label(x, y, "GPU");
+    row_label(x, y, T("GPU"));
     gfx_text(vx, y, 1, perf->gpu >= 0 ? calm(load_colour(perf->gpu)) : THEME_TEXT_3, a);
     gfx_text_right((int32_t)gx - 14, y, 1, temperature_text(perf->temp_gpu), c);
     draw_load_graph(gx, (float)y + 1.0f, hist->gpu, NULL, hist->load_count, hist->load_next);
@@ -661,7 +666,7 @@ static void draw_detailed(const HudStats *h, const PerfReadings *perf, const Net
             snprintf(text + n, sizeof text - n, "%u audio gaps", (unsigned)h->audio_gaps);
         gfx_rect((float)x - 6.0f, (float)y - 2.0f, (float)HUD_W + 12.0f, (float)HUD_ROW + 4.0f, 6.0f, 0x24FFD14A);
         gfx_text(x + 4, y, 1, THEME_WARN, text);
-        gfx_text_right(right - 4, y, 1, THEME_TEXT_3, "last 5 s");
+        gfx_text_right(right - 4, y, 1, THEME_TEXT_3, T("last 5 s"));
     }
 }
 

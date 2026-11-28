@@ -10,6 +10,7 @@
 #include <curl/curl.h>
 #include <mbedtls/sha256.h>
 
+#include "core/lang.h"
 #include "core/release.h"
 #include "core/update_roots.h"
 #include "core/version.h"
@@ -175,11 +176,11 @@ static void fail(const char *what, const char *error)
     char text[sizeof view.text];
     printf("[E] update: %s: %s\n", what, error);
     if (cancelled)
-        snprintf(text, sizeof text, "Stopped: a stream started.");
+        snprintf(text, sizeof text, N_("Stopped: a stream started."));
     else if (strstr(error, "ertificate") || strstr(error, "SSL") || strstr(error, "TLS"))
-        snprintf(text, sizeof text, "%s: GitHub's certificate didn't check out. Is the console's date right?", what);
+        snprintf(text, sizeof text, N_("%s: GitHub's certificate didn't check out. Is the console's date right?"), what);
     else
-        snprintf(text, sizeof text, "%s. Is the console online?", what);
+        snprintf(text, sizeof text, N_("%s. Is the console online?"), what);
     set_state(UPDATE_FAILED, NULL, text);
 }
 
@@ -190,17 +191,17 @@ static void *worker(void *arg)
     Transfer t = { .json = malloc(JSON_MAX) };
     Release release;
     const char *why = "";
-    set_state(UPDATE_CHECKING, "", "Looking for a newer version\xE2\x80\xA6");
+    set_state(UPDATE_CHECKING, "", N_("Looking for a newer version\xE2\x80\xA6"));
     if (!t.json || !fetch(release_url, &t, error)) {
-        fail("Couldn't reach GitHub", t.json ? error : "no memory");
+        fail(N_("Couldn't reach GitHub"), t.json ? error : "no memory");
     } else if (!release_parse(t.json, ASSET_NAME, download_prefix, XEX_MIN, XEX_MAX, &release, &why)) {
         printf("[E] update: %s\n", why);
-        set_state(UPDATE_FAILED, NULL, "GitHub's answer wasn't a release of this app.");
+        set_state(UPDATE_FAILED, NULL, N_("GitHub's answer wasn't a release of this app."));
     } else if (release_version_number(release.version) <= release_version_number(test_version[0] ? test_version : APP_VERSION)) {
-        snprintf(text, sizeof text, "Up to date: %s is the newest version.", APP_VERSION);
+        snprintf(text, sizeof text, N_("Up to date: %s is the newest version."), APP_VERSION);
         set_state(UPDATE_CURRENT, release.version, text);
     } else {
-        snprintf(text, sizeof text, "Downloading version %s\xE2\x80\xA6", release.version);
+        snprintf(text, sizeof text, N_("Downloading version %s\xE2\x80\xA6"), release.version);
         set_state(UPDATE_DOWNLOADING, release.version, text);
         Transfer file = { .file = fopen(UPDATE_PART, "wb"), .expected = release.size };
         unsigned char hash[32];
@@ -220,17 +221,17 @@ static void *worker(void *arg)
         }
         if (!ok) {
             remove(UPDATE_PART);
-            fail("The download didn't finish", error);
+            fail(N_("The download didn't finish"), error);
         } else if (file.received != release.size || strcmp(hex, release.sha256) != 0) {
             remove(UPDATE_PART);
             printf("[E] update: %ld bytes with SHA-256 %s; the release says %ld and %s\n", file.received, hex,
                    release.size, release.sha256);
-            set_state(UPDATE_FAILED, NULL, "The download didn't match the release: thrown away.");
+            set_state(UPDATE_FAILED, NULL, N_("The download didn't match the release: thrown away."));
         } else {
             remove(UPDATE_XEX);
             if (rename(UPDATE_PART, UPDATE_XEX) != 0) {
                 remove(UPDATE_PART);
-                set_state(UPDATE_FAILED, NULL, "Couldn't save the download beside the app.");
+                set_state(UPDATE_FAILED, NULL, N_("Couldn't save the download beside the app."));
             } else {
                 printf("[I] update: %s, %ld bytes, SHA-256 %s as the release gives\n", UPDATE_XEX, file.received, hex);
                 if (test_version[0]) {   /* a test's download: checked, and that is all */
@@ -239,7 +240,7 @@ static void *worker(void *arg)
                              release.version);
                     set_state(UPDATE_CURRENT, release.version, text);
                 } else {
-                    snprintf(text, sizeof text, "Version %s is ready: restart to install it.", release.version);
+                    snprintf(text, sizeof text, N_("Version %s is ready: restart to install it."), release.version);
                     set_state(UPDATE_READY, release.version, text);
                 }
             }
@@ -276,7 +277,7 @@ void update_start(void)
         pthread_mutex_lock(&lock);
         busy = false;
         pthread_mutex_unlock(&lock);
-        set_state(UPDATE_FAILED, NULL, "Couldn't start the update's thread.");
+        set_state(UPDATE_FAILED, NULL, N_("Couldn't start the update's thread."));
     }
     pthread_attr_destroy(&attr);
 }

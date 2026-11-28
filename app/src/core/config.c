@@ -166,6 +166,7 @@ bool config_load(const char *path, Config *c)
     c->theme = 0;
     c->look = LOOK_FRESH;
     c->play_moon = false;
+    c->language = 0;   /* LANG_AUTO */
     c->auto_update = false;
     c->update_asked = false;
     c->seen_version[0] = 0;
@@ -241,6 +242,13 @@ bool config_load(const char *path, Config *c)
             c->theme = atoi(value);
         else if (!strcmp(key, "look"))
             c->look = !strcmp(value, "classic") ? LOOK_CLASSIC : LOOK_FRESH;
+        else if (!strcmp(key, "language")) {
+            static const char *const names[] = { "auto", "en", "uk", "fr", "es" };
+            c->language = 0;
+            for (int i = 0; i < 5; i++)
+                if (!strcmp(value, names[i]))
+                    c->language = i;
+        }
         else if (!strcmp(key, "play_picture"))
             c->play_moon = !strcmp(value, "moon");
         else if (!strcmp(key, "auto_resume"))
@@ -421,6 +429,9 @@ bool config_save(const char *path, const Config *c)
     fprintf(f, "# look: how the menus are drawn, fresh or classic\nlook=%s\n", c->look == LOOK_CLASSIC ? "classic" : "fresh");
     fprintf(f, "# play_picture: what Fresh's Play shows on the right, cover or moon\nplay_picture=%s\n",
             c->play_moon ? "moon" : "cover");
+    static const char *const languages[] = { "auto", "en", "uk", "fr", "es" };
+    fprintf(f, "# language: the menus', auto (the console's), en, uk, fr or es\nlanguage=%s\n",
+            languages[c->language >= 0 && c->language < 5 ? c->language : 0]);
     fprintf(f, "# auto_update=1: on start, look for a newer version on GitHub and download it; update_asked and\n"
                "# seen_version: What's new has offered that once, and the version it was last shown for\n"
                "auto_update=%d\nupdate_asked=%d\nseen_version=%s\n",

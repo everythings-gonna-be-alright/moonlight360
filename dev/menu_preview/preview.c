@@ -307,6 +307,7 @@ uint32_t xsdk_xam_keyboard(uint32_t user, const uint16_t *t, const uint16_t *d, 
 }
 uint32_t xsdk_xam_wait(XAM_OVERLAPPED *o, uint32_t timeout_ms, uint32_t *result) { (void)o, (void)timeout_ms, (void)result; return ERROR_SUCCESS; }
 /* The updater, as the shots need it: nothing looked for unless a shot says so. */
+#include "core/lang.h"
 #include "core/update.h"
 static UpdateView preview_update;
 void update_get_view(UpdateView *view) { *view = preview_update; }
@@ -1357,6 +1358,10 @@ int main(int argc, char **argv)
     const char *dir = argc > 1 ? argv[1] : ".";
     gfx_init();
     config_set_read_only(true);   /* core/config.c is the app's own: the menus' saves go nowhere here */
+    /* PREVIEW_LANG=uk (fr, es): the shots in that language, to see the translations fit. */
+    const char *language = getenv("PREVIEW_LANG");
+    lang_set(!language ? LANG_EN : !strcmp(language, "uk") ? LANG_UK : !strcmp(language, "fr") ? LANG_FR
+             : !strcmp(language, "es") ? LANG_ES : LANG_EN);
     menu_set_notices(false);   /* the shots are of the menus; notice_shots turns them on for its own */
     if (argc > 2 && !strcmp(argv[2], "connect")) {
         /* Fresh's connecting screen in motion: a step every 50 frames; every 2nd frame as connect-NNNN.png. */

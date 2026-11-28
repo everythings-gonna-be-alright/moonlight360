@@ -1,0 +1,2342 @@
+[
+ {
+  "en": "   ·   ",
+  "uk": "   ·   ",
+  "fr": "   ·   ",
+  "es": "   ·   "
+ },
+ {
+  "en": " (this console is ",
+  "uk": " (ця консоль: ",
+  "fr": " (cette console est ",
+  "es": " (esta consola es "
+ },
+ {
+  "en": "%s DIDN'T START",
+  "uk": "%s: НЕ ЗАПУЩЕНО",
+  "fr": "%s N'A PAS DÉMARRÉ",
+  "es": "%s NO SE INICIÓ"
+ },
+ {
+  "en": "%s connected",
+  "uk": "%s: підключено",
+  "fr": "%s connecté",
+  "es": "%s conectado"
+ },
+ {
+  "en": "%s disconnected",
+  "uk": "%s: відключено",
+  "fr": "%s déconnecté",
+  "es": "%s desconectado"
+ },
+ {
+  "en": "%s pressed on the PC.",
+  "uk": "%s натиснуто на ПК.",
+  "fr": "%s appuyé sur le PC.",
+  "es": "%s pulsada en el PC."
+ },
+ {
+  "en": "%s. Is the console online?",
+  "uk": "%s. Чи є в консолі доступ до інтернету?",
+  "fr": "%s. La console est-elle en ligne?",
+  "es": "%s. ¿Está la consola conectada a internet?"
+ },
+ {
+  "en": "%s...",
+  "uk": "%s...",
+  "fr": "%s...",
+  "es": "%s..."
+ },
+ {
+  "en": "%s: GitHub's certificate didn't check out. Is the console's date right?",
+  "uk": "%s: сертифікат GitHub не пройшов перевірку. Чи правильна дата на консолі?",
+  "fr": "%s: le certificat de GitHub n'a pas été validé. La date de la console est-elle correcte?",
+  "es": "%s: el certificado de GitHub no es válido. ¿Tiene la consola la fecha correcta?"
+ },
+ {
+  "en": "(Network tab)",
+  "uk": "(вкладка «Мережа»)",
+  "fr": "(onglet Réseau)",
+  "es": "(pestaña Red)"
+ },
+ {
+  "en": "(Other tab)",
+  "uk": "(вкладка «Інше»)",
+  "fr": "(onglet Autre)",
+  "es": "(pestaña Otros)"
+ },
+ {
+  "en": "(Play tab)",
+  "uk": "(вкладка «Грати»)",
+  "fr": "(onglet Jouer)",
+  "es": "(pestaña Jugar)"
+ },
+ {
+  "en": "(Settings, Advanced)",
+  "uk": "(Налаштування, Додатково)",
+  "fr": "(Paramètres, Avancé)",
+  "es": "(Ajustes, Avanzado)"
+ },
+ {
+  "en": "(Settings, PC)",
+  "uk": "(Налаштування, ПК)",
+  "fr": "(Paramètres, PC)",
+  "es": "(Ajustes, PC)"
+ },
+ {
+  "en": "(Settings, Quality)",
+  "uk": "(Налаштування, Якість)",
+  "fr": "(Paramètres, Qualité)",
+  "es": "(Ajustes, Calidad)"
+ },
+ {
+  "en": "(Video tab)",
+  "uk": "(вкладка «Відео»)",
+  "fr": "(onglet Vidéo)",
+  "es": "(pestaña Vídeo)"
+ },
+ {
+  "en": "1080p at 60 fps needs a lean stream: in Sunshine, Apollo or Vibeshine on the PC, force the Software encoder and set its preset to ultrafast. The stats then say \"lean\".",
+  "uk": "1080p при 60 fps потребує легкого потоку: у Sunshine, Apollo або Vibeshine на ПК примусово ввімкніть програмний кодувальник (Software encoder) і задайте пресет ultrafast. Тоді статистика покаже \"lean\".",
+  "fr": "Le 1080p à 60 fps demande un stream léger: dans Sunshine, Apollo ou Vibeshine sur le PC, forcez l'encodeur logiciel et réglez son preset sur ultrafast. Les stats indiquent alors \"lean\".",
+  "es": "1080p a 60 fps necesita una transmisión ligera: en Sunshine, Apollo o Vibeshine en el PC, fuerza el codificador Software y pon su preset en ultrafast. Las estadísticas mostrarán entonces \"lean\"."
+ },
+ {
+  "en": "1080p60 needs a lean stream: Software encoder, ultrafast",
+  "uk": "1080p60 потребує легкого потоку: програмний кодувальник, ultrafast",
+  "fr": "Le 1080p60 demande un stream léger: encodeur logiciel, ultrafast",
+  "es": "1080p60 necesita una transmisión ligera: codificador Software, ultrafast"
+ },
+ {
+  "en": "1920 at 60 fps is more than the console can decode when a lot moves on the phone's screen: the picture stutters and falls behind the phone. For smooth mirroring choose 30 fps, or the 1440 or 720 size.",
+  "uk": "1920 при 60 fps забагато для консолі, коли на екрані телефона багато руху: зображення смикається й відстає від телефона. Для плавного повтору оберіть 30 fps або розмір 1440 чи 720.",
+  "fr": "Le 1920 à 60 fps dépasse ce que la console peut décoder quand beaucoup de choses bougent sur l'écran du téléphone: l'image saccade et prend du retard sur le téléphone. Pour une recopie fluide, choisissez 30 fps, ou la taille 1440 ou 720.",
+  "es": "1920 a 60 fps es más de lo que la consola puede decodificar cuando se mueve mucho en la pantalla del teléfono: la imagen da tirones y se queda por detrás del teléfono. Para una duplicación fluida elige 30 fps, o el tamaño 1440 o 720."
+ },
+ {
+  "en": "30 fps",
+  "uk": "30 fps",
+  "fr": "30 fps",
+  "es": "30 fps"
+ },
+ {
+  "en": "60 fps",
+  "uk": "60 fps",
+  "fr": "60 fps",
+  "es": "60 fps"
+ },
+ {
+  "en": "A controller that kept vibrating now stops: when the stream menu opens, when the stream ends, and after 10 seconds without a word about it from the PC.",
+  "uk": "Контролер, що не переставав вібрувати, тепер зупиняється: коли відкривається меню трансляції, коли трансляція закінчується і через 10 секунд без жодного сигналу про вібрацію від ПК.",
+  "fr": "Une manette qui continuait de vibrer s'arrête désormais: à l'ouverture du menu du stream, à la fin du stream, et après 10 secondes sans nouvelles du PC à ce sujet.",
+  "es": "Un mando que no dejaba de vibrar ahora se para: al abrir el menú de transmisión, al terminar la transmisión y tras 10 segundos sin noticias del PC al respecto."
+ },
+ {
+  "en": "A firewall on the PC may block the stream's ports (UDP 47998-48010). Try again. If it keeps failing, restart Sunshine.",
+  "uk": "Брандмауер на ПК може блокувати порти трансляції (UDP 47998-48010). Спробуйте ще раз. Якщо не допоможе, перезапустіть Sunshine.",
+  "fr": "Un pare-feu sur le PC bloque peut-être les ports du stream (UDP 47998-48010). Réessayez. Si l'échec persiste, redémarrez Sunshine.",
+  "es": "Puede que un cortafuegos del PC bloquee los puertos de la transmisión (UDP 47998-48010). Vuelve a intentarlo. Si sigue fallando, reinicia Sunshine."
+ },
+ {
+  "en": "A picks it for Connect.",
+  "uk": "A вибирає її для «Підключити».",
+  "fr": "A la choisit pour Connecter.",
+  "es": "A la elige para Conectar."
+ },
+ {
+  "en": "A presses the key on the PC.",
+  "uk": "A натискає клавішу на ПК.",
+  "fr": "A appuie sur la touche sur le PC.",
+  "es": "A pulsa la tecla en el PC."
+ },
+ {
+  "en": "A presses the key on the PC: the next field or button.",
+  "uk": "A натискає клавішу на ПК: наступне поле чи кнопка.",
+  "fr": "A appuie sur la touche sur le PC: le champ ou bouton suivant.",
+  "es": "A pulsa la tecla en el PC: el siguiente campo o botón."
+ },
+ {
+  "en": "A test mode is on: set it back to Full to play.",
+  "uk": "Увімкнено тестовий режим: поверніть «Повний», щоб грати.",
+  "fr": "Un mode de test est actif: remettez Complet pour jouer.",
+  "es": "Hay un modo de prueba activado: vuelve a ponerlo en Completo para jugar."
+ },
+ {
+  "en": "APPEARANCE",
+  "uk": "ВИГЛЯД",
+  "fr": "APPARENCE",
+  "es": "APARIENCIA"
+ },
+ {
+  "en": "About",
+  "uk": "Про програму",
+  "fr": "À propos",
+  "es": "Acerca de"
+ },
+ {
+  "en": "About 30% faster decoding: skips H.264's deblocking filter, so the picture is a little blockier. Needed for 1080p, unless the PC sends a lean stream (then leave it off).",
+  "uk": "Декодування приблизно на 30% швидше: пропускає фільтр деблокінгу H.264, тож зображення трохи більш блочне. Потрібно для 1080p, хіба що ПК надсилає легкий потік (тоді залиште вимкненим).",
+  "fr": "Décodage environ 30% plus rapide: saute le filtre de déblocage du H.264, l'image est donc un peu plus pixelisée. Nécessaire pour le 1080p, sauf si le PC envoie un stream léger (laissez-le alors désactivé).",
+  "es": "Decodificación un 30% más rápida: se salta el filtro de desbloqueo de H.264, así que la imagen sale algo más pixelada. Necesario para 1080p, salvo que el PC envíe una transmisión ligera (entonces déjalo desactivado)."
+ },
+ {
+  "en": "Advanced",
+  "uk": "Додатково",
+  "fr": "Avancé",
+  "es": "Avanzado"
+ },
+ {
+  "en": "After you choose a game in All apps, the cursor is on Start streaming.",
+  "uk": "Після вибору гри в «Усі програми» курсор стоїть на «Почати трансляцію».",
+  "fr": "Après avoir choisi un jeu dans Toutes les applis, le curseur est sur Lancer le streaming.",
+  "es": "Después de elegir un juego en Todas las apps, el cursor queda en Iniciar transmisión."
+ },
+ {
+  "en": "AirPlay",
+  "uk": "AirPlay",
+  "fr": "AirPlay",
+  "es": "AirPlay"
+ },
+ {
+  "en": "AirPlay name",
+  "uk": "Ім'я AirPlay",
+  "fr": "Nom AirPlay",
+  "es": "Nombre AirPlay"
+ },
+ {
+  "en": "AirPlay off",
+  "uk": "AirPlay вимкнено",
+  "fr": "AirPlay désactivé",
+  "es": "AirPlay desactivado"
+ },
+ {
+  "en": "All apps",
+  "uk": "Усі програми",
+  "fr": "Toutes les applis",
+  "es": "Todas las apps"
+ },
+ {
+  "en": "Another app is running on the PC",
+  "uk": "На ПК працює інша програма",
+  "fr": "Une autre appli tourne sur le PC",
+  "es": "Hay otra app abierta en el PC"
+ },
+ {
+  "en": "Another app is running on the PC and could not be closed: %s (%d)",
+  "uk": "На ПК працює інша програма, і її не вдалося закрити: %s (%d)",
+  "fr": "Une autre appli tourne sur le PC et n'a pas pu être fermée: %s (%d)",
+  "es": "Hay otra app abierta en el PC y no se pudo cerrar: %s (%d)"
+ },
+ {
+  "en": "App",
+  "uk": "Програма",
+  "fr": "Appli",
+  "es": "App"
+ },
+ {
+  "en": "App, on this tab.",
+  "uk": "«Програма» на цій вкладці.",
+  "fr": "Appli, dans cet onglet.",
+  "es": "App, en esta pestaña."
+ },
+ {
+  "en": "Audio packets",
+  "uk": "Аудіопакети",
+  "fr": "Paquets audio",
+  "es": "Paquetes de audio"
+ },
+ {
+  "en": "Auto",
+  "uk": "Авто",
+  "fr": "Auto",
+  "es": "Auto"
+ },
+ {
+  "en": "Automatic updates",
+  "uk": "Автоматичні оновлення",
+  "fr": "Mises à jour automatiques",
+  "es": "Actualizaciones automáticas"
+ },
+ {
+  "en": "Back",
+  "uk": "Назад",
+  "fr": "Retour",
+  "es": "Atrás"
+ },
+ {
+  "en": "Back to Moonlight's menus. Start streaming picks the game up where you left it.",
+  "uk": "Назад до меню Moonlight. «Почати трансляцію» продовжить гру з того місця, де ви зупинилися.",
+  "fr": "Retour aux menus de Moonlight. Lancer le streaming reprend le jeu là où vous l'avez laissé.",
+  "es": "Volver a los menús de Moonlight. Iniciar transmisión retoma el juego donde lo dejaste."
+ },
+ {
+  "en": "Back to the game.",
+  "uk": "Назад до гри.",
+  "fr": "Retour au jeu.",
+  "es": "Volver al juego."
+ },
+ {
+  "en": "Back to the game. B does it too, or the button that opened this menu.",
+  "uk": "Назад до гри. Те саме робить B або кнопка, що відкрила це меню.",
+  "fr": "Retour au jeu. B le fait aussi, ou le bouton qui a ouvert ce menu.",
+  "es": "Volver al juego. B también lo hace, o el botón que abrió este menú."
+ },
+ {
+  "en": "Backspace",
+  "uk": "Backspace",
+  "fr": "Retour arrière",
+  "es": "Retroceso"
+ },
+ {
+  "en": "Bitrate",
+  "uk": "Бітрейт",
+  "fr": "Débit",
+  "es": "Tasa de bits"
+ },
+ {
+  "en": "Blue",
+  "uk": "Синя",
+  "fr": "Bleu",
+  "es": "Azul"
+ },
+ {
+  "en": "Bottom left",
+  "uk": "Унизу ліворуч",
+  "fr": "Bas gauche",
+  "es": "Abajo izq."
+ },
+ {
+  "en": "Bottom right",
+  "uk": "Унизу праворуч",
+  "fr": "Bas droite",
+  "es": "Abajo der."
+ },
+ {
+  "en": "CONNECTING",
+  "uk": "ПІДКЛЮЧЕННЯ",
+  "fr": "CONNEXION",
+  "es": "CONECTANDO"
+ },
+ {
+  "en": "CPU",
+  "uk": "CPU",
+  "fr": "CPU",
+  "es": "CPU"
+ },
+ {
+  "en": "Can't reach the PC",
+  "uk": "Немає зв'язку з ПК",
+  "fr": "Impossible de joindre le PC",
+  "es": "No se puede contactar con el PC"
+ },
+ {
+  "en": "Change",
+  "uk": "Змінити",
+  "fr": "Modifier",
+  "es": "Cambiar"
+ },
+ {
+  "en": "Change PC",
+  "uk": "Змінити ПК",
+  "fr": "Changer de PC",
+  "es": "Cambiar PC"
+ },
+ {
+  "en": "Check for updates",
+  "uk": "Перевірити оновлення",
+  "fr": "Rechercher des mises à jour",
+  "es": "Buscar actualizaciones"
+ },
+ {
+  "en": "Check the PC is on and Sunshine or Apollo is running, and that Host PC is its address. Wake the PC (Network tab) can wake a sleeping one.",
+  "uk": "Перевірте, що ПК увімкнено і Sunshine або Apollo працює, і що в «ПК-хост» вказано його адресу. «Будити ПК» (вкладка «Мережа») може розбудити сплячий ПК.",
+  "fr": "Vérifiez que le PC est allumé, que Sunshine ou Apollo tourne, et que PC hôte est bien son adresse. Réveiller le PC (onglet Réseau) peut réveiller un PC en veille.",
+  "es": "Comprueba que el PC está encendido y que Sunshine o Apollo se está ejecutando, y que PC anfitrión sea su dirección. Despertar el PC (pestaña Red) puede despertar uno dormido."
+ },
+ {
+  "en": "Check the app runs on the PC, and that the PC isn't already streaming to another device.",
+  "uk": "Перевірте, що програма працює на ПК і що ПК не транслює вже на інший пристрій.",
+  "fr": "Vérifiez que l'appli fonctionne sur le PC, et que le PC ne streame pas déjà vers un autre appareil.",
+  "es": "Comprueba que la app funciona en el PC y que el PC no está ya transmitiendo a otro dispositivo."
+ },
+ {
+  "en": "Check there's free space on the drive Moonlight is on.",
+  "uk": "Перевірте, чи є вільне місце на диску, де лежить Moonlight.",
+  "fr": "Vérifiez qu'il reste de la place sur le disque où se trouve Moonlight.",
+  "es": "Comprueba que hay espacio libre en la unidad donde está Moonlight."
+ },
+ {
+  "en": "Choose",
+  "uk": "Вибрати",
+  "fr": "Choisir",
+  "es": "Elegir"
+ },
+ {
+  "en": "Choose an app",
+  "uk": "Оберіть програму",
+  "fr": "Choisir une appli",
+  "es": "Elige una app"
+ },
+ {
+  "en": "Classic",
+  "uk": "Класичний",
+  "fr": "Classique",
+  "es": "Clásico"
+ },
+ {
+  "en": "Click",
+  "uk": "Клік",
+  "fr": "Clic",
+  "es": "Clic"
+ },
+ {
+  "en": "Close it on the PC (or Quit it from the stream menu), then try again.",
+  "uk": "Закрийте її на ПК (або завершіть з меню трансляції), потім спробуйте ще раз.",
+  "fr": "Fermez-la sur le PC (ou quittez-la depuis le menu du stream), puis réessayez.",
+  "es": "Ciérrala en el PC (o sal de ella desde el menú de transmisión) y vuelve a intentarlo."
+ },
+ {
+  "en": "Close it on the PC if it's still open.",
+  "uk": "Закрийте її на ПК, якщо вона ще відкрита.",
+  "fr": "Fermez-la sur le PC si elle est encore ouverte.",
+  "es": "Ciérrala en el PC si sigue abierta."
+ },
+ {
+  "en": "Closed \"%s\" on the PC.",
+  "uk": "\"%s\" закрито на ПК.",
+  "fr": "\"%s\" fermé sur le PC.",
+  "es": "Se cerró \"%s\" en el PC."
+ },
+ {
+  "en": "Closes the app on the PC, then returns to the main menu.",
+  "uk": "Закриває програму на ПК і повертає до головного меню.",
+  "fr": "Ferme l'appli sur le PC, puis revient au menu principal.",
+  "es": "Cierra la app en el PC y vuelve al menú principal."
+ },
+ {
+  "en": "Closes the window in front.",
+  "uk": "Закриває активне вікно.",
+  "fr": "Ferme la fenêtre au premier plan.",
+  "es": "Cierra la ventana de delante."
+ },
+ {
+  "en": "Closing \"%s\" on the PC...",
+  "uk": "Закриття \"%s\" на ПК...",
+  "fr": "Fermeture de \"%s\" sur le PC...",
+  "es": "Cerrando \"%s\" en el PC..."
+ },
+ {
+  "en": "Closing the app running on the PC...",
+  "uk": "Закриття програми, що працює на ПК...",
+  "fr": "Fermeture de l'appli en cours sur le PC...",
+  "es": "Cerrando la app abierta en el PC..."
+ },
+ {
+  "en": "Co-creator, by Anthropic: code and design",
+  "uk": "Співавтор, від Anthropic: код і дизайн",
+  "fr": "Co-créateur, par Anthropic: code et design",
+  "es": "Cocreador, de Anthropic: código y diseño"
+ },
+ {
+  "en": "Compact",
+  "uk": "Компактно",
+  "fr": "Compact",
+  "es": "Compacto"
+ },
+ {
+  "en": "Connect once while the PC is awake, so the console learns its address.",
+  "uk": "Підключіться один раз, поки ПК не спить, щоб консоль дізналася його адресу.",
+  "fr": "Connectez-vous une fois pendant que le PC est allumé, pour que la console apprenne son adresse.",
+  "es": "Conecta una vez con el PC despierto para que la consola aprenda su dirección."
+ },
+ {
+  "en": "Connection lost (error %d).",
+  "uk": "З'єднання втрачено (помилка %d).",
+  "fr": "Connexion perdue (erreur %d).",
+  "es": "Conexión perdida (error %d)."
+ },
+ {
+  "en": "Contacting %s...",
+  "uk": "Зв'язок із %s...",
+  "fr": "Connexion à %s...",
+  "es": "Contactando con %s..."
+ },
+ {
+  "en": "Continue",
+  "uk": "Продовжити",
+  "fr": "Continuer",
+  "es": "Continuar"
+ },
+ {
+  "en": "Controls",
+  "uk": "Керування",
+  "fr": "Commandes",
+  "es": "Controles"
+ },
+ {
+  "en": "Could not connect the stream (%d).\nSee moonlight360.log.",
+  "uk": "Не вдалося підключити трансляцію (%d).\nДив. moonlight360.log.",
+  "fr": "Impossible de connecter le stream (%d).\nVoir moonlight360.log.",
+  "es": "No se pudo conectar la transmisión (%d).\nMira moonlight360.log."
+ },
+ {
+  "en": "Could not create keys: %s (%d)",
+  "uk": "Не вдалося створити ключі: %s (%d)",
+  "fr": "Impossible de créer les clés: %s (%d)",
+  "es": "No se pudieron crear las claves: %s (%d)"
+ },
+ {
+  "en": "Could not get the app list: %s (%d)",
+  "uk": "Не вдалося отримати список програм: %s (%d)",
+  "fr": "Impossible d'obtenir la liste d'applis: %s (%d)",
+  "es": "No se pudo obtener la lista de apps: %s (%d)"
+ },
+ {
+  "en": "Could not load the new keys: %s",
+  "uk": "Не вдалося завантажити нові ключі: %s",
+  "fr": "Impossible de charger les nouvelles clés: %s",
+  "es": "No se pudieron cargar las claves nuevas: %s"
+ },
+ {
+  "en": "Could not reach Sunshine at %s:\n%s (%d)\nCheck the Host PC setting.",
+  "uk": "Не вдалося зв'язатися з Sunshine за адресою %s:\n%s (%d)\nПеревірте налаштування «ПК-хост».",
+  "fr": "Impossible de joindre Sunshine à %s:\n%s (%d)\nVérifiez le réglage PC hôte.",
+  "es": "No se pudo contactar con Sunshine en %s:\n%s (%d)\nRevisa el ajuste PC anfitrión."
+ },
+ {
+  "en": "Could not start \"%s\": %s (%d)",
+  "uk": "Не вдалося запустити \"%s\": %s (%d)",
+  "fr": "Impossible de lancer \"%s\": %s (%d)",
+  "es": "No se pudo iniciar \"%s\": %s (%d)"
+ },
+ {
+  "en": "Could not start the app list thread.",
+  "uk": "Не вдалося запустити потік списку програм.",
+  "fr": "Impossible de lancer le thread de la liste d'applis.",
+  "es": "No se pudo iniciar el hilo de la lista de apps."
+ },
+ {
+  "en": "Could not start the session thread",
+  "uk": "Не вдалося запустити потік сеансу",
+  "fr": "Impossible de lancer le thread de session",
+  "es": "No se pudo iniciar el hilo de la sesión"
+ },
+ {
+  "en": "Couldn't reach GitHub",
+  "uk": "Не вдалося зв'язатися з GitHub",
+  "fr": "Impossible de joindre GitHub",
+  "es": "No se pudo contactar con GitHub"
+ },
+ {
+  "en": "Couldn't save the download beside the app.",
+  "uk": "Не вдалося зберегти завантажене поруч із програмою.",
+  "fr": "Impossible d'enregistrer le téléchargement à côté de l'appli.",
+  "es": "No se pudo guardar la descarga junto a la app."
+ },
+ {
+  "en": "Couldn't set up the console's keys",
+  "uk": "Не вдалося створити ключі консолі",
+  "fr": "Impossible de créer les clés de la console",
+  "es": "No se pudieron crear las claves de la consola"
+ },
+ {
+  "en": "Couldn't start the update's thread.",
+  "uk": "Не вдалося запустити потік оновлення.",
+  "fr": "Impossible de lancer le thread de mise à jour.",
+  "es": "No se pudo iniciar el hilo de la actualización."
+ },
+ {
+  "en": "Cover",
+  "uk": "Обкладинка",
+  "fr": "Jaquette",
+  "es": "Portada"
+ },
+ {
+  "en": "Creator",
+  "uk": "Автор",
+  "fr": "Créateur",
+  "es": "Creador"
+ },
+ {
+  "en": "Credits",
+  "uk": "Автори",
+  "fr": "Crédits",
+  "es": "Créditos"
+ },
+ {
+  "en": "DEBUG",
+  "uk": "НАЛАГОДЖЕННЯ",
+  "fr": "DÉBOGAGE",
+  "es": "DEPURACIÓN"
+ },
+ {
+  "en": "Decode",
+  "uk": "Декодування",
+  "fr": "Décodage",
+  "es": "Decodificación"
+ },
+ {
+  "en": "Decode video",
+  "uk": "Декодувати відео",
+  "fr": "Décoder la vidéo",
+  "es": "Decodificar vídeo"
+ },
+ {
+  "en": "Decoding is too slow: %.0f of %.1f ms a frame, frames will drop%s",
+  "uk": "Декодування надто повільне: %.0f з %.1f ms на кадр, кадри губитимуться%s",
+  "fr": "Le décodage est trop lent: %.0f sur %.1f ms par image, des images seront perdues%s",
+  "es": "La decodificación es demasiado lenta: %.0f de %.1f ms por fotograma, se perderán fotogramas%s"
+ },
+ {
+  "en": "Decoding keeps up: %.0f of %.1f ms a frame%s",
+  "uk": "Декодування встигає: %.0f з %.1f ms на кадр%s",
+  "fr": "Le décodage suit: %.0f sur %.1f ms par image%s",
+  "es": "La decodificación da abasto: %.0f de %.1f ms por fotograma%s"
+ },
+ {
+  "en": "Delay",
+  "uk": "Затримка",
+  "fr": "Retard",
+  "es": "Retraso"
+ },
+ {
+  "en": "Detailed",
+  "uk": "Докладно",
+  "fr": "Détaillé",
+  "es": "Detallado"
+ },
+ {
+  "en": "Details",
+  "uk": "Деталі",
+  "fr": "Détails",
+  "es": "Detalles"
+ },
+ {
+  "en": "Disconnected, but closing \"%s\" on the PC failed: %s (%d)",
+  "uk": "Відключено, але не вдалося закрити \"%s\" на ПК: %s (%d)",
+  "fr": "Déconnecté, mais la fermeture de \"%s\" sur le PC a échoué: %s (%d)",
+  "es": "Desconectado, pero no se pudo cerrar \"%s\" en el PC: %s (%d)"
+ },
+ {
+  "en": "Disconnected. \"%s\" is still running on the PC: Connect resumes it.",
+  "uk": "Відключено. \"%s\" досі працює на ПК: «Підключити» продовжить трансляцію.",
+  "fr": "Déconnecté. \"%s\" tourne encore sur le PC: Connecter le reprend.",
+  "es": "Desconectado. \"%s\" sigue abierta en el PC: Conectar la reanuda."
+ },
+ {
+  "en": "Disconnecting...",
+  "uk": "Відключення...",
+  "fr": "Déconnexion...",
+  "es": "Desconectando..."
+ },
+ {
+  "en": "Downloading version %s…",
+  "uk": "Завантаження версії %s…",
+  "fr": "Téléchargement de la version %s…",
+  "es": "Descargando la versión %s…"
+ },
+ {
+  "en": "Draw video",
+  "uk": "Виводити відео",
+  "fr": "Afficher la vidéo",
+  "es": "Dibujar vídeo"
+ },
+ {
+  "en": "Drawing is off: turn it back on to play.",
+  "uk": "Виведення вимкнено: увімкніть його знову, щоб грати.",
+  "fr": "L'affichage est désactivé: réactivez-le pour jouer.",
+  "es": "El dibujado está desactivado: vuelve a activarlo para jugar."
+ },
+ {
+  "en": "Draws each frame the moment it's decoded instead of on a fixed beat, so it reaches the TV up to a refresh sooner. No tearing. Turn it off if the picture stutters.",
+  "uk": "Виводить кожен кадр одразу після декодування, а не за фіксованим тактом, тож він доходить до телевізора до одного оновлення екрана раніше. Без розривів. Вимкніть, якщо зображення смикається.",
+  "fr": "Affiche chaque image dès qu'elle est décodée plutôt qu'à un rythme fixe, elle arrive donc à la TV jusqu'à un rafraîchissement plus tôt. Sans déchirement. Désactivez-le si l'image saccade.",
+  "es": "Dibuja cada fotograma en cuanto se decodifica en vez de a un ritmo fijo, así llega a la TV hasta un refresco antes. Sin cortes de imagen. Desactívalo si la imagen da tirones."
+ },
+ {
+  "en": "ESTIMATED LATENCY, PC TO TV",
+  "uk": "ОРІЄНТОВНА ЗАТРИМКА, ВІД ПК ДО ТВ",
+  "fr": "LATENCE ESTIMÉE, DU PC À LA TV",
+  "es": "LATENCIA ESTIMADA, PC A TV"
+ },
+ {
+  "en": "Each time Moonlight starts, it looks on GitHub for a newer version and downloads it. It asks before restarting into it, and never while a stream runs. Your settings stay.",
+  "uk": "Під час кожного запуску Moonlight шукає на GitHub новішу версію й завантажує її. Перед перезапуском у неї питає дозволу і ніколи не робить цього під час трансляції. Налаштування зберігаються.",
+  "fr": "À chaque démarrage, Moonlight cherche sur GitHub une nouvelle version et la télécharge. Il demande avant de redémarrer dessus, et jamais pendant un stream. Vos réglages restent.",
+  "es": "Cada vez que Moonlight se inicia, busca en GitHub una versión nueva y la descarga. Pregunta antes de reiniciarse con ella, y nunca durante una transmisión. Tus ajustes se mantienen."
+ },
+ {
+  "en": "Enter",
+  "uk": "Enter",
+  "fr": "Enter",
+  "es": "Enter"
+ },
+ {
+  "en": "Enter the IP address of the PC running Sunshine or Apollo to begin.",
+  "uk": "Щоб почати, введіть IP-адресу ПК, на якому працює Sunshine або Apollo.",
+  "fr": "Saisissez l'adresse IP du PC où tourne Sunshine ou Apollo pour commencer.",
+  "es": "Introduce la dirección IP del PC que ejecuta Sunshine o Apollo para empezar."
+ },
+ {
+  "en": "Enter the PIN on Sunshine's web UI (its PIN page) within a minute of it showing here, then try again.",
+  "uk": "Введіть PIN у вебінтерфейсі Sunshine (сторінка PIN) протягом хвилини після його появи тут, потім спробуйте ще раз.",
+  "fr": "Saisissez le PIN dans l'interface web de Sunshine (sa page PIN) dans la minute qui suit son affichage ici, puis réessayez.",
+  "es": "Introduce el PIN en la interfaz web de Sunshine (su página PIN) antes de que pase un minuto desde que aparece aquí y vuelve a intentarlo."
+ },
+ {
+  "en": "Esc",
+  "uk": "Esc",
+  "fr": "Esc",
+  "es": "Esc"
+ },
+ {
+  "en": "Exit",
+  "uk": "Вийти",
+  "fr": "Quitter",
+  "es": "Salir"
+ },
+ {
+  "en": "Fast",
+  "uk": "Швидко",
+  "fr": "Rapide",
+  "es": "Rápido"
+ },
+ {
+  "en": "Find your PC",
+  "uk": "Знайти ПК",
+  "fr": "Trouver votre PC",
+  "es": "Buscar tu PC"
+ },
+ {
+  "en": "Finding \"%s\"...",
+  "uk": "Пошук \"%s\"...",
+  "fr": "Recherche de \"%s\"...",
+  "es": "Buscando \"%s\"..."
+ },
+ {
+  "en": "First run: generating a client certificate.\nThis takes a little while...",
+  "uk": "Перший запуск: створення сертифіката клієнта.\nЦе трохи триває...",
+  "fr": "Premier lancement: création d'un certificat client.\nCela prend un petit moment...",
+  "es": "Primera vez: generando un certificado de cliente.\nTarda un poco..."
+ },
+ {
+  "en": "Forget this PC",
+  "uk": "Забути цей ПК",
+  "fr": "Oublier ce PC",
+  "es": "Olvidar este PC"
+ },
+ {
+  "en": "Frame rate",
+  "uk": "Частота кадрів",
+  "fr": "Fréquence d'images",
+  "es": "Frecuencia de imagen"
+ },
+ {
+  "en": "Frames a second. 60 needs twice the decoding: fine up to 1600x900, and at 1080p it needs a lean stream.",
+  "uk": "Кадрів на секунду. 60 вимагає вдвічі більше декодування: добре до 1600x900, а для 1080p потрібен легкий потік.",
+  "fr": "Images par seconde. 60 demande deux fois plus de décodage: ça va jusqu'à 1600x900, et en 1080p il faut un stream léger.",
+  "es": "Fotogramas por segundo. 60 requiere el doble de decodificación: bien hasta 1600x900, y a 1080p necesita una transmisión ligera."
+ },
+ {
+  "en": "Fresh",
+  "uk": "Свіжий",
+  "fr": "Fresh",
+  "es": "Moderno"
+ },
+ {
+  "en": "Full",
+  "uk": "Повний",
+  "fr": "Complet",
+  "es": "Completo"
+ },
+ {
+  "en": "Full screen on and off, in most games.",
+  "uk": "Вмикає й вимикає повний екран у більшості ігор.",
+  "fr": "Plein écran oui ou non, dans la plupart des jeux.",
+  "es": "Activa y desactiva la pantalla completa, en la mayoría de los juegos."
+ },
+ {
+  "en": "GENERAL",
+  "uk": "ЗАГАЛЬНЕ",
+  "fr": "GÉNÉRAL",
+  "es": "GENERAL"
+ },
+ {
+  "en": "GPU",
+  "uk": "GPU",
+  "fr": "GPU",
+  "es": "GPU"
+ },
+ {
+  "en": "Getting the app list from the PC…",
+  "uk": "Отримання списку програм з ПК…",
+  "fr": "Récupération de la liste d'applis du PC…",
+  "es": "Obteniendo la lista de apps del PC…"
+ },
+ {
+  "en": "GitHub's answer wasn't a release of this app.",
+  "uk": "Відповідь GitHub не є випуском цієї програми.",
+  "fr": "La réponse de GitHub n'était pas une version de cette appli.",
+  "es": "La respuesta de GitHub no era una versión de esta app."
+ },
+ {
+  "en": "Guide",
+  "uk": "Guide",
+  "fr": "Guide",
+  "es": "Guide"
+ },
+ {
+  "en": "Hide details",
+  "uk": "Сховати деталі",
+  "fr": "Masquer les détails",
+  "es": "Ocultar detalles"
+ },
+ {
+  "en": "Higher looks sharper, and takes the console longer to decode. With a network cable 30 Mbps works at 1080p and 60 fps. On the console's Wi-Fi keep to 25 or less.",
+  "uk": "Вищий бітрейт дає чіткішу картинку, але консоль довше декодує. З мережевим кабелем 30 Mbps працює при 1080p і 60 fps. Через Wi-Fi консолі тримайтеся 25 або менше.",
+  "fr": "Plus élevé, c'est plus net, et plus long à décoder pour la console. Avec un câble réseau, 30 Mbps passe en 1080p à 60 fps. Sur le Wi-Fi de la console, restez à 25 ou moins.",
+  "es": "Más alta se ve más nítida, y a la consola le cuesta más decodificarla. Con cable de red, 30 Mbps funciona a 1080p y 60 fps. Con el Wi-Fi de la consola no pases de 25."
+ },
+ {
+  "en": "Hold A for a second: closes the game on the PC.",
+  "uk": "Утримуйте A секунду: закриває гру на ПК.",
+  "fr": "Maintenez A une seconde: ferme le jeu sur le PC.",
+  "es": "Mantén A un segundo: cierra el juego en el PC."
+ },
+ {
+  "en": "Hold to forget",
+  "uk": "Утримуйте, щоб забути",
+  "fr": "Maintenir pour oublier",
+  "es": "Mantén para olvidar"
+ },
+ {
+  "en": "Hold to quit",
+  "uk": "Утримуйте, щоб вийти",
+  "fr": "Maintenir pour quitter",
+  "es": "Mantén para salir"
+ },
+ {
+  "en": "Holds the phone's sound back so it meets the picture, which the console shows a little late. Raise it if voices come before lips move.",
+  "uk": "Затримує звук телефона, щоб він збігався із зображенням, яке консоль показує трохи пізніше. Збільште, якщо голоси звучать раніше, ніж рухаються губи.",
+  "fr": "Retarde le son du téléphone pour qu'il colle à l'image, que la console affiche un peu en retard. Augmentez-le si les voix précèdent les lèvres.",
+  "es": "Retrasa el sonido del teléfono para que coincida con la imagen, que la consola muestra un poco tarde. Súbelo si las voces llegan antes que el movimiento de los labios."
+ },
+ {
+  "en": "Host PC",
+  "uk": "ПК-хост",
+  "fr": "PC hôte",
+  "es": "PC anfitrión"
+ },
+ {
+  "en": "How big the stats are while streaming: smaller covers less of the game.",
+  "uk": "Розмір статистики під час трансляції: менша закриває менше гри.",
+  "fr": "La taille des stats pendant le streaming: plus petites, elles cachent moins le jeu.",
+  "es": "Qué tamaño tienen las estadísticas durante la transmisión: más pequeñas tapan menos el juego."
+ },
+ {
+  "en": "How fast the right stick moves the pointer: left and right change it.",
+  "uk": "Як швидко правий стік рухає вказівник: ліворуч і праворуч змінюють її.",
+  "fr": "La vitesse à laquelle le stick droit déplace le pointeur: gauche et droite la changent.",
+  "es": "Lo rápido que el stick derecho mueve el puntero: izquierda y derecha lo cambian."
+ },
+ {
+  "en": "How much sound each packet carries: longer packets mean fewer of them. 20 ms suits a cable and Wi-Fi.",
+  "uk": "Скільки звуку несе кожен пакет: що довші пакети, то їх менше. 20 ms підходить і для кабелю, і для Wi-Fi.",
+  "fr": "La quantité de son dans chaque paquet: des paquets plus longs, c'est moins de paquets. 20 ms convient au câble comme au Wi-Fi.",
+  "es": "Cuánto sonido lleva cada paquete: paquetes más largos significan menos paquetes. 20 ms va bien con cable y con Wi-Fi."
+ },
+ {
+  "en": "How the menus are drawn. Fresh: Play, Settings and About, your covers first. Classic: five tabs and the night sky. Settings stay the same, and it changes right away.",
+  "uk": "Як малюється меню. Свіжий: «Грати», «Налаштування» і «Про програму», спершу ваші обкладинки. Класичний: п'ять вкладок і нічне небо. Налаштування не змінюються, а вигляд змінюється одразу.",
+  "fr": "La façon dont les menus sont dessinés. Fresh: Jouer, Paramètres et À propos, vos jaquettes d'abord. Classique: cinq onglets et le ciel nocturne. Les réglages restent les mêmes, et le changement est immédiat.",
+  "es": "Cómo se dibujan los menús. Moderno: Jugar, Ajustes y Acerca de, primero tus portadas. Clásico: cinco pestañas y el cielo nocturno. Los ajustes no cambian, y se aplica al momento."
+ },
+ {
+  "en": "How the menus look, the Recent row on Play, and the stats over the game.",
+  "uk": "Вигляд меню, ряд «Нещодавні» на «Грати» і статистика поверх гри.",
+  "fr": "L'aspect des menus, la rangée Récents de Jouer, et les stats sur le jeu.",
+  "es": "Cómo se ven los menús, la fila Recientes en Jugar y las estadísticas sobre el juego."
+ },
+ {
+  "en": "How the stream looks and how quickly it reaches the TV: resolution, frame rate, bitrate and codec, and two switches for latency and decoding.",
+  "uk": "Як виглядає трансляція і як швидко вона доходить до телевізора: роздільність, частота кадрів, бітрейт і кодек, а також два перемикачі для затримки й декодування.",
+  "fr": "L'aspect du stream et la vitesse à laquelle il arrive à la TV: résolution, fréquence d'images, débit et codec, plus deux options pour la latence et le décodage.",
+  "es": "Cómo se ve la transmisión y lo rápido que llega a la TV: resolución, frecuencia de imagen, tasa de bits y códec, y dos interruptores para la latencia y la decodificación."
+ },
+ {
+  "en": "IP address of the PC running Sunshine, e.g. 192.168.1.100",
+  "uk": "IP-адреса ПК, на якому працює Sunshine, напр. 192.168.1.100",
+  "fr": "Adresse IP du PC où tourne Sunshine, ex. 192.168.1.100",
+  "es": "Dirección IP del PC que ejecuta Sunshine, p. ej. 192.168.1.100"
+ },
+ {
+  "en": "In use",
+  "uk": "Поточний",
+  "fr": "Utilisé",
+  "es": "En uso"
+ },
+ {
+  "en": "It is downloaded and checked. Restarting takes a few seconds and installs it. Your settings and pairing stay as they are.",
+  "uk": "Її завантажено й перевірено. Перезапуск триває кілька секунд і встановлює її. Налаштування та сполучення залишаться без змін.",
+  "fr": "Elle est téléchargée et vérifiée. Le redémarrage prend quelques secondes et l'installe. Vos réglages et l'appairage restent tels quels.",
+  "es": "Ya está descargada y comprobada. Reiniciar tarda unos segundos y la instala. Tus ajustes y el emparejamiento se mantienen."
+ },
+ {
+  "en": "Keyboard",
+  "uk": "Клавіатура",
+  "fr": "Clavier",
+  "es": "Teclado"
+ },
+ {
+  "en": "Language",
+  "uk": "Мова",
+  "fr": "Langue",
+  "es": "Idioma"
+ },
+ {
+  "en": "Large",
+  "uk": "Великий",
+  "fr": "Grand",
+  "es": "Grande"
+ },
+ {
+  "en": "Latency",
+  "uk": "Затримка",
+  "fr": "Latence",
+  "es": "Latencia"
+ },
+ {
+  "en": "Later",
+  "uk": "Пізніше",
+  "fr": "Plus tard",
+  "es": "Más tarde"
+ },
+ {
+  "en": "Leave stream",
+  "uk": "Вийти з трансляції",
+  "fr": "Quitter le stream",
+  "es": "Salir de la transmisión"
+ },
+ {
+  "en": "Leaves Moonlight. A stream's app keeps running on the PC.",
+  "uk": "Вихід із Moonlight. Програма трансляції продовжує працювати на ПК.",
+  "fr": "Quitte Moonlight. L'appli d'un stream continue de tourner sur le PC.",
+  "es": "Sale de Moonlight. La app de una transmisión sigue abierta en el PC."
+ },
+ {
+  "en": "Loading keys...",
+  "uk": "Завантаження ключів...",
+  "fr": "Chargement des clés...",
+  "es": "Cargando claves..."
+ },
+ {
+  "en": "Log",
+  "uk": "Журнал",
+  "fr": "Journal",
+  "es": "Registro"
+ },
+ {
+  "en": "Logging",
+  "uk": "Журнал",
+  "fr": "Journal",
+  "es": "Registro"
+ },
+ {
+  "en": "Logging is off (Other tab).",
+  "uk": "Журнал вимкнено (вкладка «Інше»).",
+  "fr": "Le journal est désactivé (onglet Autre).",
+  "es": "El registro está desactivado (pestaña Otros)."
+ },
+ {
+  "en": "Logging is off (Settings, Advanced).",
+  "uk": "Журнал вимкнено (Налаштування, Додатково).",
+  "fr": "Le journal est désactivé (Paramètres, Avancé).",
+  "es": "El registro está desactivado (Ajustes, Avanzado)."
+ },
+ {
+  "en": "Logging is on: Y shows the log.",
+  "uk": "Журнал увімкнено: Y показує журнал.",
+  "fr": "Le journal est activé: Y affiche le journal.",
+  "es": "El registro está activado: Y muestra el registro."
+ },
+ {
+  "en": "Logging is on: the menus may stutter now and then.",
+  "uk": "Журнал увімкнено: меню може час від часу підгальмовувати.",
+  "fr": "Le journal est activé: les menus peuvent saccader de temps en temps.",
+  "es": "El registro está activado: los menús pueden dar algún tirón."
+ },
+ {
+  "en": "Look",
+  "uk": "Вигляд",
+  "fr": "Apparence",
+  "es": "Aspecto"
+ },
+ {
+  "en": "Look now",
+  "uk": "Перевірити зараз",
+  "fr": "Rechercher",
+  "es": "Buscar ahora"
+ },
+ {
+  "en": "Looking for a newer version…",
+  "uk": "Пошук новішої версії…",
+  "fr": "Recherche d'une nouvelle version…",
+  "es": "Buscando una versión nueva…"
+ },
+ {
+  "en": "Low-latency display",
+  "uk": "Низька затримка виведення",
+  "fr": "Affichage faible latence",
+  "es": "Pantalla de baja latencia"
+ },
+ {
+  "en": "MADE BY",
+  "uk": "АВТОРИ",
+  "fr": "CRÉÉ PAR",
+  "es": "CREADO POR"
+ },
+ {
+  "en": "MPEG-2 is the best the console does: far lighter for it to decode than H.264, so 1080p at 60 fps keeps up with the best picture. The PC must run a recent Sunshine with mpeg2_mode = 2. Any other host sends H.264.",
+  "uk": "MPEG-2 найкраще, що вміє консоль: його декодувати набагато легше, ніж H.264, тож 1080p при 60 fps встигає з найкращою картинкою. На ПК має працювати свіжий Sunshine з mpeg2_mode = 2. Будь-який інший хост надсилає H.264.",
+  "fr": "Le MPEG-2 est ce que la console fait de mieux: bien plus léger à décoder que le H.264, il tient le 1080p à 60 fps avec la meilleure image. Le PC doit avoir un Sunshine récent avec mpeg2_mode = 2. Tout autre hôte envoie du H.264.",
+  "es": "MPEG-2 es lo mejor que hace la consola: mucho más ligero de decodificar que H.264, así que 1080p a 60 fps va al día con la mejor imagen. El PC debe tener un Sunshine reciente con mpeg2_mode = 2. Cualquier otro anfitrión envía H.264."
+ },
+ {
+  "en": "MPEG-2 · best quality",
+  "uk": "MPEG-2 · найкраща якість",
+  "fr": "MPEG-2 · meilleure qualité",
+  "es": "MPEG-2 · mejor calidad"
+ },
+ {
+  "en": "Mac",
+  "uk": "Mac",
+  "fr": "Mac",
+  "es": "Mac"
+ },
+ {
+  "en": "Main menu",
+  "uk": "Головне меню",
+  "fr": "Menu principal",
+  "es": "Menú principal"
+ },
+ {
+  "en": "Medium",
+  "uk": "Середній",
+  "fr": "Moyen",
+  "es": "Mediano"
+ },
+ {
+  "en": "Menu sounds",
+  "uk": "Звуки меню",
+  "fr": "Sons des menus",
+  "es": "Sonidos del menú"
+ },
+ {
+  "en": "Moon",
+  "uk": "Місяць",
+  "fr": "Lune",
+  "es": "Luna"
+ },
+ {
+  "en": "Moonlight",
+  "uk": "Moonlight",
+  "fr": "Moonlight",
+  "es": "Moonlight"
+ },
+ {
+  "en": "Moonlight ",
+  "uk": "Moonlight ",
+  "fr": "Moonlight ",
+  "es": "Moonlight "
+ },
+ {
+  "en": "Moonlight 360",
+  "uk": "Moonlight 360",
+  "fr": "Moonlight 360",
+  "es": "Moonlight 360"
+ },
+ {
+  "en": "Moonlight can look on GitHub for a newer version each time it starts and download it. It asks before restarting into it, and never does so while a stream runs.\n\nIt stays off unless you turn it on, and you can change it any time in Settings, Advanced.",
+  "uk": "Moonlight може під час кожного запуску шукати на GitHub новішу версію й завантажувати її. Перед перезапуском у неї програма питає дозволу і ніколи не робить цього під час трансляції.\n\nФункція вимкнена, доки ви її не ввімкнете, і її можна будь-коли змінити в розділі Налаштування, Додатково.",
+  "fr": "Moonlight peut chercher sur GitHub une nouvelle version à chaque démarrage et la télécharger. Il demande avant de redémarrer dessus, et ne le fait jamais pendant un stream.\n\nC'est désactivé sauf si vous l'activez, et vous pouvez le changer à tout moment dans Paramètres, Avancé.",
+  "es": "Moonlight puede buscar en GitHub una versión nueva cada vez que se inicia y descargarla. Pregunta antes de reiniciarse con ella, y nunca lo hace durante una transmisión.\n\nEstá desactivado salvo que lo actives, y puedes cambiarlo cuando quieras en Ajustes, Avanzado."
+ },
+ {
+  "en": "Moonlight couldn't start connecting",
+  "uk": "Moonlight не зміг почати підключення",
+  "fr": "Moonlight n'a pas pu lancer la connexion",
+  "es": "Moonlight no pudo empezar a conectar"
+ },
+ {
+  "en": "Moonlight streams games from a PC running Sunshine or Apollo, on the same network. A looks for it.",
+  "uk": "Moonlight транслює ігри з ПК, на якому працює Sunshine або Apollo, у тій самій мережі. A шукає його.",
+  "fr": "Moonlight streame les jeux d'un PC où tourne Sunshine ou Apollo, sur le même réseau. A le recherche.",
+  "es": "Moonlight transmite juegos desde un PC con Sunshine o Apollo, en la misma red. A lo busca."
+ },
+ {
+  "en": "Moonlight streams games from a PC running Sunshine or Apollo.",
+  "uk": "Moonlight транслює ігри з ПК, на якому працює Sunshine або Apollo.",
+  "fr": "Moonlight streame les jeux d'un PC où tourne Sunshine ou Apollo.",
+  "es": "Moonlight transmite juegos desde un PC con Sunshine o Apollo."
+ },
+ {
+  "en": "Mouse",
+  "uk": "Миша",
+  "fr": "Souris",
+  "es": "Ratón"
+ },
+ {
+  "en": "Mouse and keyboard",
+  "uk": "Миша й клавіатура",
+  "fr": "Souris et clavier",
+  "es": "Ratón y teclado"
+ },
+ {
+  "en": "Mouse and keys",
+  "uk": "Миша й клавіші",
+  "fr": "Souris et touches",
+  "es": "Ratón y teclas"
+ },
+ {
+  "en": "Mouse mode",
+  "uk": "Режим миші",
+  "fr": "Mode souris",
+  "es": "Modo ratón"
+ },
+ {
+  "en": "Mouse on",
+  "uk": "Миша ввімк.",
+  "fr": "Souris activée",
+  "es": "Ratón activado"
+ },
+ {
+  "en": "Name",
+  "uk": "Ім'я",
+  "fr": "Nom",
+  "es": "Nombre"
+ },
+ {
+  "en": "Name of the Sunshine app to start, e.g. Desktop",
+  "uk": "Назва програми Sunshine для запуску, напр. Desktop",
+  "fr": "Nom de l'appli Sunshine à lancer, ex. Desktop",
+  "es": "Nombre de la app de Sunshine que se abre, p. ej. Desktop"
+ },
+ {
+  "en": "Network",
+  "uk": "Мережа",
+  "fr": "Réseau",
+  "es": "Red"
+ },
+ {
+  "en": "Network packets and test switches. Best left as they are unless something's wrong.",
+  "uk": "Мережеві пакети й тестові перемикачі. Краще не змінювати, якщо все працює.",
+  "fr": "Paquets réseau et options de test. Mieux vaut ne pas y toucher, sauf en cas de problème.",
+  "es": "Paquetes de red e interruptores de prueba. Mejor dejarlos como están salvo que algo falle."
+ },
+ {
+  "en": "No PC answered. Is Sunshine running on the PC, on the same network as the console? Y searches again.",
+  "uk": "Жоден ПК не відповів. Чи працює Sunshine на ПК у тій самій мережі, що й консоль? Y шукає знову.",
+  "fr": "Aucun PC n'a répondu. Sunshine tourne-t-il sur le PC, sur le même réseau que la console? Y relance la recherche.",
+  "es": "Ningún PC respondió. ¿Está Sunshine abierto en el PC, en la misma red que la consola? Y busca de nuevo."
+ },
+ {
+  "en": "No PC is set: Play finds one.",
+  "uk": "ПК не вказано: «Грати» знайде його.",
+  "fr": "Aucun PC défini: Jouer en trouve un.",
+  "es": "No hay ningún PC: Jugar encuentra uno."
+ },
+ {
+  "en": "No app named \"%s\" on the host.\nApps: %s\nChange the App setting.",
+  "uk": "На хості немає програми \"%s\".\nПрограми: %s\nЗмініть налаштування «Програма».",
+  "fr": "Aucune appli nommée \"%s\" sur l'hôte.\nApplis: %s\nModifiez le réglage Appli.",
+  "es": "No hay ninguna app llamada \"%s\" en el anfitrión.\nApps: %s\nCambia el ajuste App."
+ },
+ {
+  "en": "No decoding",
+  "uk": "Без декодування",
+  "fr": "Sans décodage",
+  "es": "Sin decodificar"
+ },
+ {
+  "en": "No drawing",
+  "uk": "Без виведення",
+  "fr": "Sans affichage",
+  "es": "Sin dibujar"
+ },
+ {
+  "en": "No rumble while the console is on Wi-Fi: passing it on to the controller during a stream makes the console's Wi-Fi adapter stop receiving until a reboot. With a network cable it works.",
+  "uk": "Без вібрації, поки консоль на Wi-Fi: передавання її на контролер під час трансляції змушує Wi-Fi-адаптер консолі перестати приймати дані до перезавантаження. З мережевим кабелем працює.",
+  "fr": "Pas de vibrations quand la console est en Wi-Fi: les transmettre à la manette pendant un stream fait cesser toute réception à l'adaptateur Wi-Fi de la console jusqu'à un redémarrage. Avec un câble réseau, ça marche.",
+  "es": "Sin vibración mientras la consola usa Wi-Fi: pasarla al mando durante una transmisión hace que el adaptador Wi-Fi de la consola deje de recibir hasta reiniciar. Con cable de red funciona."
+ },
+ {
+  "en": "Normal",
+  "uk": "Звичайно",
+  "fr": "Normal",
+  "es": "Normal"
+ },
+ {
+  "en": "Not now",
+  "uk": "Не зараз",
+  "fr": "Pas maintenant",
+  "es": "Ahora no"
+ },
+ {
+  "en": "Not paired with this PC yet: choose Connect once to pair, then pick an app.",
+  "uk": "Ще не сполучено з цим ПК: оберіть «Підключити» один раз для сполучення, потім виберіть програму.",
+  "fr": "Pas encore appairé avec ce PC: choisissez Connecter une fois pour appairer, puis choisissez une appli.",
+  "es": "Aún sin emparejar con este PC: elige Conectar una vez para emparejar y luego elige una app."
+ },
+ {
+  "en": "Not paired yet: choose Connect once to pair, then pick an app.",
+  "uk": "Ще не сполучено: оберіть «Підключити» один раз для сполучення, потім виберіть програму.",
+  "fr": "Pas encore appairé: choisissez Connecter une fois pour appairer, puis choisissez une appli.",
+  "es": "Aún sin emparejar: elige Conectar una vez para emparejar y luego elige una app."
+ },
+ {
+  "en": "Not set",
+  "uk": "Не вказано",
+  "fr": "Non défini",
+  "es": "Sin definir"
+ },
+ {
+  "en": "Nothing logged yet.",
+  "uk": "У журналі ще нічого немає.",
+  "fr": "Rien dans le journal pour l'instant.",
+  "es": "Aún no hay nada registrado."
+ },
+ {
+  "en": "Off",
+  "uk": "Вимк.",
+  "fr": "Désactivé",
+  "es": "No"
+ },
+ {
+  "en": "On",
+  "uk": "Увімк.",
+  "fr": "Activé",
+  "es": "Sí"
+ },
+ {
+  "en": "On Wi-Fi keep to 25 Mbps or less: the console's Wi-Fi carries about that much, and past it frames are lost and the picture stutters. A network cable takes more.",
+  "uk": "Через Wi-Fi тримайтеся 25 Mbps або менше: Wi-Fi консолі пропускає приблизно стільки, а понад це кадри губляться й зображення смикається. Мережевий кабель витримує більше.",
+  "fr": "Sur le Wi-Fi, restez à 25 Mbps ou moins: c'est à peu près ce que le Wi-Fi de la console transporte, et au-delà des images se perdent et l'image saccade. Un câble réseau en supporte plus.",
+  "es": "Con Wi-Fi no pases de 25 Mbps: el Wi-Fi de la consola da más o menos para eso, y por encima se pierden fotogramas y la imagen da tirones. Un cable de red admite más."
+ },
+ {
+  "en": "On Wi-Fi the stream gets 20 ms packets whatever is set here: shorter ones make the console's Wi-Fi adapter stop receiving until a reboot.",
+  "uk": "Через Wi-Fi трансляція отримує пакети по 20 ms, що б тут не було вказано: коротші змушують Wi-Fi-адаптер консолі перестати приймати дані до перезавантаження.",
+  "fr": "Sur le Wi-Fi, le stream reçoit des paquets de 20 ms quel que soit ce réglage: des paquets plus courts font cesser toute réception à l'adaptateur Wi-Fi de la console jusqu'à un redémarrage.",
+  "es": "Con Wi-Fi la transmisión usa paquetes de 20 ms se ponga lo que se ponga aquí: los más cortos hacen que el adaptador Wi-Fi de la consola deje de recibir hasta reiniciar."
+ },
+ {
+  "en": "Only with a network cable: on Wi-Fi the app keeps to 20 ms, as shorter packets make the console's Wi-Fi adapter stop receiving until a reboot.",
+  "uk": "Лише з мережевим кабелем: через Wi-Fi програма тримає 20 ms, бо коротші пакети змушують Wi-Fi-адаптер консолі перестати приймати дані до перезавантаження.",
+  "fr": "Uniquement avec un câble réseau: sur le Wi-Fi, l'appli reste à 20 ms, car des paquets plus courts font cesser toute réception à l'adaptateur Wi-Fi de la console jusqu'à un redémarrage.",
+  "es": "Solo con cable de red: con Wi-Fi la app se queda en 20 ms, ya que los paquetes más cortos hacen que el adaptador Wi-Fi de la consola deje de recibir hasta reiniciar."
+ },
+ {
+  "en": "Open",
+  "uk": "Відкрити",
+  "fr": "Ouvrir",
+  "es": "Abrir"
+ },
+ {
+  "en": "Open Sunshine's web UI on the PC, go to the PIN page and enter this code. Name the device Xbox 360. This is needed once.",
+  "uk": "Відкрийте вебінтерфейс Sunshine на ПК, перейдіть на сторінку PIN і введіть цей код. Назвіть пристрій Xbox 360. Це потрібно лише один раз.",
+  "fr": "Ouvrez l'interface web de Sunshine sur le PC, allez à la page PIN et saisissez ce code. Nommez l'appareil Xbox 360. Il ne faut le faire qu'une fois.",
+  "es": "Abre la interfaz web de Sunshine en el PC, ve a la página PIN e introduce este código. Llama al dispositivo Xbox 360. Solo hace falta una vez."
+ },
+ {
+  "en": "Opens the Start menu.",
+  "uk": "Відкриває меню «Пуск».",
+  "fr": "Ouvre le menu Démarrer.",
+  "es": "Abre el menú Inicio."
+ },
+ {
+  "en": "Opens the keyboard: what you type goes to the PC, where its cursor is.",
+  "uk": "Відкриває клавіатуру: введений текст іде на ПК, туди, де його курсор.",
+  "fr": "Ouvre le clavier: ce que vous tapez va au PC, là où se trouve son curseur.",
+  "es": "Abre el teclado: lo que escribas va al PC, donde esté su cursor."
+ },
+ {
+  "en": "Orange",
+  "uk": "Помаранчева",
+  "fr": "Orange",
+  "es": "Naranja"
+ },
+ {
+  "en": "Other",
+  "uk": "Інше",
+  "fr": "Autre",
+  "es": "Otros"
+ },
+ {
+  "en": "PC",
+  "uk": "ПК",
+  "fr": "PC",
+  "es": "PC"
+ },
+ {
+  "en": "PERFORMANCE",
+  "uk": "ПРОДУКТИВНІСТЬ",
+  "fr": "PERFORMANCES",
+  "es": "RENDIMIENTO"
+ },
+ {
+  "en": "PLAYED BEFORE",
+  "uk": "ГРАЛИ РАНІШЕ",
+  "fr": "DÉJÀ JOUÉ",
+  "es": "YA JUGADO"
+ },
+ {
+  "en": "Pair",
+  "uk": "Сполучення",
+  "fr": "Appairer",
+  "es": "Emparejar"
+ },
+ {
+  "en": "Pair with your PC",
+  "uk": "Сполучення з ПК",
+  "fr": "Appairer avec votre PC",
+  "es": "Empareja con tu PC"
+ },
+ {
+  "en": "Pairing didn't finish",
+  "uk": "Сполучення не завершилося",
+  "fr": "L'appairage n'a pas abouti",
+  "es": "El emparejamiento no terminó"
+ },
+ {
+  "en": "Pairing failed: %s (%d)",
+  "uk": "Сполучення не вдалося: %s (%d)",
+  "fr": "Échec de l'appairage: %s (%d)",
+  "es": "Error al emparejar: %s (%d)"
+ },
+ {
+  "en": "Pairing with %s\n\nOpen Sunshine's web UI on the PC, go to the PIN page, and enter:\n\n    %s\n\nDevice name: ",
+  "uk": "Сполучення з %s\n\nВідкрийте вебінтерфейс Sunshine на ПК, перейдіть на сторінку PIN і введіть:\n\n    %s\n\nНазва пристрою: ",
+  "fr": "Appairage avec %s\n\nOuvrez l'interface web de Sunshine sur le PC, allez à la page PIN, et saisissez:\n\n    %s\n\nNom de l'appareil: ",
+  "es": "Emparejando con %s\n\nAbre la interfaz web de Sunshine en el PC, ve a la página PIN e introduce:\n\n    %s\n\nNombre del dispositivo: "
+ },
+ {
+  "en": "Passes the game's rumble on to the controllers.",
+  "uk": "Передає вібрацію гри на контролери.",
+  "fr": "Transmet les vibrations du jeu aux manettes.",
+  "es": "Pasa la vibración del juego a los mandos."
+ },
+ {
+  "en": "Past 40 Mbps the console probably can't decode 1080p at 60 fps in time: frames would drop. Watch the stats.",
+  "uk": "Понад 40 Mbps консоль, імовірно, не встигне декодувати 1080p при 60 fps: кадри губитимуться. Стежте за статистикою.",
+  "fr": "Au-delà de 40 Mbps, la console ne peut sans doute pas décoder le 1080p à 60 fps à temps: des images seraient perdues. Surveillez les stats.",
+  "es": "Por encima de 40 Mbps la consola probablemente no pueda decodificar 1080p a 60 fps a tiempo: se perderían fotogramas. Vigila las estadísticas."
+ },
+ {
+  "en": "Past 50 Mbps is untried on the console: it may not decode every frame in time, and needs a network cable. Watch the stats.",
+  "uk": "Понад 50 Mbps на консолі не перевірено: вона може не встигати декодувати кожен кадр, і потрібен мережевий кабель. Стежте за статистикою.",
+  "fr": "Au-delà de 50 Mbps, rien n'a été testé sur la console: elle risque de ne pas décoder chaque image à temps, et il faut un câble réseau. Surveillez les stats.",
+  "es": "Por encima de 50 Mbps no se ha probado en la consola: puede que no decodifique todos los fotogramas a tiempo, y necesita cable de red. Vigila las estadísticas."
+ },
+ {
+  "en": "Phone",
+  "uk": "Телефон",
+  "fr": "Téléphone",
+  "es": "Teléfono"
+ },
+ {
+  "en": "Pick one from the PC's list: App, on this tab.",
+  "uk": "Оберіть програму зі списку ПК: «Програма» на цій вкладці.",
+  "fr": "Choisissez-en une dans la liste du PC: Appli, dans cet onglet.",
+  "es": "Elige una de la lista del PC: App, en esta pestaña."
+ },
+ {
+  "en": "Picture",
+  "uk": "Зображення",
+  "fr": "Image",
+  "es": "Imagen"
+ },
+ {
+  "en": "Pieces the PC cuts each frame into. With more than the console's 6 decoding threads, a thread that finishes an easy piece takes the next one, so busy scenes decode faster. 48 is being tested.",
+  "uk": "Частини, на які ПК ділить кожен кадр. Коли їх більше, ніж 6 потоків декодування консолі, потік, що закінчив легку частину, бере наступну, тож насичені сцени декодуються швидше. 48 зараз тестується.",
+  "fr": "Le nombre de morceaux en lesquels le PC découpe chaque image. Au-delà des 6 threads de décodage de la console, un thread qui finit un morceau facile prend le suivant, et les scènes chargées se décodent plus vite. 48 est en test.",
+  "es": "Trozos en que el PC corta cada fotograma. Con más que los 6 hilos de decodificación de la consola, un hilo que termina un trozo fácil toma el siguiente, así que las escenas cargadas se decodifican más rápido. 48 está en pruebas."
+ },
+ {
+  "en": "Pink",
+  "uk": "Рожева",
+  "fr": "Rose",
+  "es": "Rosa"
+ },
+ {
+  "en": "Play",
+  "uk": "Грати",
+  "fr": "Jouer",
+  "es": "Jugar"
+ },
+ {
+  "en": "Play picture",
+  "uk": "Картинка «Грати»",
+  "fr": "Image de Jouer",
+  "es": "Imagen de Jugar"
+ },
+ {
+  "en": "Play · About",
+  "uk": "Грати · Про програму",
+  "fr": "Jouer · À propos",
+  "es": "Jugar · Acerca de"
+ },
+ {
+  "en": "Play · Settings",
+  "uk": "Грати · Налаштування",
+  "fr": "Jouer · Paramètres",
+  "es": "Jugar · Ajustes"
+ },
+ {
+  "en": "Pointer speed",
+  "uk": "Швидкість вказівника",
+  "fr": "Vitesse du pointeur",
+  "es": "Velocidad del puntero"
+ },
+ {
+  "en": "Press a key on the PC",
+  "uk": "Натиснути клавішу на ПК",
+  "fr": "Appuyer sur une touche du PC",
+  "es": "Pulsar una tecla en el PC"
+ },
+ {
+  "en": "QUALITY",
+  "uk": "ЯКІСТЬ",
+  "fr": "QUALITÉ",
+  "es": "CALIDAD"
+ },
+ {
+  "en": "Quality",
+  "uk": "Якість",
+  "fr": "Qualité",
+  "es": "Calidad"
+ },
+ {
+  "en": "Quality settings",
+  "uk": "Налаштування якості",
+  "fr": "Réglages de qualité",
+  "es": "Ajustes de calidad"
+ },
+ {
+  "en": "Quit %s",
+  "uk": "Закрити %s",
+  "fr": "Quitter %s",
+  "es": "Cerrar %s"
+ },
+ {
+  "en": "READY TO STREAM",
+  "uk": "ГОТОВО ДО ТРАНСЛЯЦІЇ",
+  "fr": "PRÊT À STREAMER",
+  "es": "LISTO PARA TRANSMITIR"
+ },
+ {
+  "en": "RECENT",
+  "uk": "НЕЩОДАВНІ",
+  "fr": "RÉCENTS",
+  "es": "RECIENTES"
+ },
+ {
+  "en": "Reach PC",
+  "uk": "Зв'язок з ПК",
+  "fr": "Joindre le PC",
+  "es": "Contactar PC"
+ },
+ {
+  "en": "Recent",
+  "uk": "Нещодавні",
+  "fr": "Récents",
+  "es": "Recientes"
+ },
+ {
+  "en": "Recent apps",
+  "uk": "Нещодавні програми",
+  "fr": "Applis récentes",
+  "es": "Apps recientes"
+ },
+ {
+  "en": "Reconnect on start",
+  "uk": "Підключатися під час запуску",
+  "fr": "Reconnexion au lancement",
+  "es": "Reconectar al iniciar"
+ },
+ {
+  "en": "Refresh",
+  "uk": "Оновити",
+  "fr": "Actualiser",
+  "es": "Actualizar"
+ },
+ {
+  "en": "Remove",
+  "uk": "Видалити",
+  "fr": "Supprimer",
+  "es": "Quitar"
+ },
+ {
+  "en": "Removes this PC from Moonlight: its address, its address for waking it and the recent apps. Hold A for a second. Another saved PC, if there is one, takes its place. The PC still lists the console as paired (Sunshine's web UI, Clients), where it can be removed too.",
+  "uk": "Видаляє цей ПК з Moonlight: його адресу, адресу для пробудження і нещодавні програми. Утримуйте A секунду. Його місце займе інший збережений ПК, якщо такий є. ПК і далі вважає консоль сполученою (вебінтерфейс Sunshine, Clients), там її теж можна видалити.",
+  "fr": "Retire ce PC de Moonlight: son adresse, son adresse de réveil et les applis récentes. Maintenez A une seconde. Un autre PC enregistré, s'il y en a un, prend sa place. Le PC indique toujours la console comme appairée (interface web de Sunshine, Clients), où on peut aussi la retirer.",
+  "es": "Quita este PC de Moonlight: su dirección, su dirección para despertarlo y las apps recientes. Mantén A un segundo. Otro PC guardado, si lo hay, ocupa su lugar. El PC sigue mostrando la consola como emparejada (interfaz web de Sunshine, Clientes), donde también se puede quitar."
+ },
+ {
+  "en": "Rename",
+  "uk": "Перейменувати",
+  "fr": "Renommer",
+  "es": "Renombrar"
+ },
+ {
+  "en": "Resolution",
+  "uk": "Роздільність",
+  "fr": "Résolution",
+  "es": "Resolución"
+ },
+ {
+  "en": "Restart Moonlight.",
+  "uk": "Перезапустіть Moonlight.",
+  "fr": "Redémarrez Moonlight.",
+  "es": "Reinicia Moonlight."
+ },
+ {
+  "en": "Restart now",
+  "uk": "Перезапустити",
+  "fr": "Redémarrer",
+  "es": "Reiniciar ahora"
+ },
+ {
+  "en": "Restart to install",
+  "uk": "Перезапустити й встановити",
+  "fr": "Redémarrer pour installer",
+  "es": "Reiniciar e instalar"
+ },
+ {
+  "en": "Resume",
+  "uk": "Продовжити",
+  "fr": "Reprendre",
+  "es": "Reanudar"
+ },
+ {
+  "en": "Right click",
+  "uk": "Правий клік",
+  "fr": "Clic droit",
+  "es": "Clic derecho"
+ },
+ {
+  "en": "Right stick: pointer  ·  Left stick: scroll  ·  D-pad: arrow keys  ·  %s",
+  "uk": "Правий стік: вказівник  ·  Лівий стік: прокрутка  ·  Хрестовина: стрілки  ·  %s",
+  "fr": "Stick droit: pointeur  ·  Stick gauche: défilement  ·  Croix: flèches  ·  %s",
+  "es": "Stick derecho: puntero  ·  Stick izquierdo: desplazar  ·  Cruceta: flechas  ·  %s"
+ },
+ {
+  "en": "Rumble",
+  "uk": "Вібрація",
+  "fr": "Vibrations",
+  "es": "Vibración"
+ },
+ {
+  "en": "Running",
+  "uk": "Запущено",
+  "fr": "En cours",
+  "es": "En marcha"
+ },
+ {
+  "en": "Running on the PC: A picks it, and Connect resumes it.",
+  "uk": "Працює на ПК: A вибирає її, а «Підключити» відновлює.",
+  "fr": "En cours sur le PC: A la choisit, et Connecter la reprend.",
+  "es": "En marcha en el PC: A la elige y Conectar la reanuda."
+ },
+ {
+  "en": "SOUND",
+  "uk": "ЗВУК",
+  "fr": "SON",
+  "es": "SONIDO"
+ },
+ {
+  "en": "STATS",
+  "uk": "СТАТИСТИКА",
+  "fr": "STATS",
+  "es": "ESTADÍSTICAS"
+ },
+ {
+  "en": "STATS OVER THE GAME",
+  "uk": "СТАТИСТИКА ПОВЕРХ ГРИ",
+  "fr": "STATS SUR LE JEU",
+  "es": "ESTADÍSTICAS SOBRE EL JUEGO"
+ },
+ {
+  "en": "Saved",
+  "uk": "Збережений",
+  "fr": "Enregistré",
+  "es": "Guardado"
+ },
+ {
+  "en": "Saved PCs: switch between your PCs, each with its own games (X on Play, or Settings, PC).",
+  "uk": "Збережені ПК: перемикайтеся між своїми ПК, у кожного власні ігри (X на «Грати» або Налаштування, ПК).",
+  "fr": "PC enregistrés: passez d'un PC à l'autre, chacun avec ses propres jeux (X dans Jouer, ou Paramètres, PC).",
+  "es": "PC guardados: cambia entre tus PC, cada uno con sus propios juegos (X en Jugar, o Ajustes, PC)."
+ },
+ {
+  "en": "Saved, and running Sunshine or Apollo on your network",
+  "uk": "Збережені та ті, що працюють із Sunshine або Apollo у вашій мережі",
+  "fr": "Enregistrés, et avec Sunshine ou Apollo sur votre réseau",
+  "es": "Guardados y con Sunshine o Apollo en tu red"
+ },
+ {
+  "en": "Saved, on",
+  "uk": "Збережений, увімкнений",
+  "fr": "Enregistré, allumé",
+  "es": "Guardado, encendido"
+ },
+ {
+  "en": "Search again",
+  "uk": "Шукати знову",
+  "fr": "Chercher à nouveau",
+  "es": "Buscar de nuevo"
+ },
+ {
+  "en": "Searching… %d%%",
+  "uk": "Пошук… %d%%",
+  "fr": "Recherche… %d%%",
+  "es": "Buscando… %d%%"
+ },
+ {
+  "en": "Sections",
+  "uk": "Розділи",
+  "fr": "Sections",
+  "es": "Secciones"
+ },
+ {
+  "en": "Select",
+  "uk": "Вибрати",
+  "fr": "Sélectionner",
+  "es": "Seleccionar"
+ },
+ {
+  "en": "Set the Host PC first (Play tab).",
+  "uk": "Спершу вкажіть ПК-хост (вкладка «Грати»).",
+  "fr": "Indiquez d'abord le PC hôte (onglet Jouer).",
+  "es": "Pon primero el PC anfitrión (pestaña Jugar)."
+ },
+ {
+  "en": "Set the Host PC to the IP address of the PC running Sunshine, then Connect.",
+  "uk": "Вкажіть у «ПК-хост» IP-адресу ПК, на якому працює Sunshine, і натисніть «Підключити».",
+  "fr": "Indiquez dans PC hôte l'adresse IP du PC où tourne Sunshine, puis Connecter.",
+  "es": "Pon en PC anfitrión la dirección IP del PC que ejecuta Sunshine y elige Conectar."
+ },
+ {
+  "en": "Set the host PC's IP address first.",
+  "uk": "Спершу вкажіть IP-адресу ПК-хоста.",
+  "fr": "Indiquez d'abord l'adresse IP du PC hôte.",
+  "es": "Primero pon la dirección IP del PC anfitrión."
+ },
+ {
+  "en": "Set up your PC",
+  "uk": "Налаштуйте ПК",
+  "fr": "Configurer votre PC",
+  "es": "Configura tu PC"
+ },
+ {
+  "en": "Settings",
+  "uk": "Налаштування",
+  "fr": "Paramètres",
+  "es": "Ajustes"
+ },
+ {
+  "en": "Show log",
+  "uk": "Показати журнал",
+  "fr": "Voir le journal",
+  "es": "Ver registro"
+ },
+ {
+  "en": "Shows the apps you streamed lately as covers on the Play tab, for one press to stream them again.",
+  "uk": "Показує нещодавно трансльовані програми обкладинками на вкладці «Грати», щоб запустити їх знову одним натисканням.",
+  "fr": "Affiche les applis streamées récemment en jaquettes dans l'onglet Jouer, pour les relancer d'une seule pression.",
+  "es": "Muestra las apps que transmitiste hace poco como portadas en la pestaña Jugar, para volver a transmitirlas con una pulsación."
+ },
+ {
+  "en": "Shows the desktop. Again brings the windows back.",
+  "uk": "Показує робочий стіл. Повторне натискання повертає вікна.",
+  "fr": "Affiche le bureau. Une seconde fois ramène les fenêtres.",
+  "es": "Muestra el escritorio. Otra vez devuelve las ventanas."
+ },
+ {
+  "en": "Skip deblocking",
+  "uk": "Пропуск деблокінгу",
+  "fr": "Ignorer le déblocage",
+  "es": "Omitir desbloqueo"
+ },
+ {
+  "en": "Slices per frame",
+  "uk": "Слайсів на кадр",
+  "fr": "Tranches par image",
+  "es": "Cortes por fotograma"
+ },
+ {
+  "en": "Slow",
+  "uk": "Повільно",
+  "fr": "Lent",
+  "es": "Lento"
+ },
+ {
+  "en": "Small",
+  "uk": "Малий",
+  "fr": "Petit",
+  "es": "Pequeño"
+ },
+ {
+  "en": "Soft clicks as you move around the menus. They stop while a stream plays.",
+  "uk": "Тихі клацання під час переміщення меню. Вони стихають під час трансляції.",
+  "fr": "De légers clics quand vous vous déplacez dans les menus. Ils s'arrêtent pendant un stream.",
+  "es": "Clics suaves al moverte por los menús. Se callan durante una transmisión."
+ },
+ {
+  "en": "Sound",
+  "uk": "Звук",
+  "fr": "Son",
+  "es": "Sonido"
+ },
+ {
+  "en": "Sound delay",
+  "uk": "Затримка звуку",
+  "fr": "Retard du son",
+  "es": "Retraso del sonido"
+ },
+ {
+  "en": "Sound plays on",
+  "uk": "Звук грає на",
+  "fr": "Son joué sur",
+  "es": "Sonido en"
+ },
+ {
+  "en": "Stand with Ukraine",
+  "uk": "Разом з Україною",
+  "fr": "Solidarité avec l'Ukraine",
+  "es": "Con Ucrania"
+ },
+ {
+  "en": "Start app",
+  "uk": "Запуск програми",
+  "fr": "Lancer l'appli",
+  "es": "Abrir app"
+ },
+ {
+  "en": "Start streaming",
+  "uk": "Почати трансляцію",
+  "fr": "Lancer le streaming",
+  "es": "Iniciar transmisión"
+ },
+ {
+  "en": "Starting \"%s\" at %dx%d %d fps, %d kbps...",
+  "uk": "Запуск \"%s\" у %dx%d %d fps, %d kbps...",
+  "fr": "Lancement de \"%s\" en %dx%d %d fps, %d kbps...",
+  "es": "Iniciando \"%s\" a %dx%d %d fps, %d kbps..."
+ },
+ {
+  "en": "Starting...",
+  "uk": "Запуск...",
+  "fr": "Démarrage...",
+  "es": "Iniciando..."
+ },
+ {
+  "en": "Starts the app on your PC and streams it. The first time, the console pairs with the PC: enter the PIN it shows in Sunshine's web UI.",
+  "uk": "Запускає програму на ПК і транслює її. Першого разу консоль сполучається з ПК: введіть показаний PIN у вебінтерфейсі Sunshine.",
+  "fr": "Lance l'appli sur votre PC et la streame. La première fois, la console s'appaire avec le PC: saisissez le PIN qu'elle affiche dans l'interface web de Sunshine.",
+  "es": "Abre la app en tu PC y la transmite. La primera vez, la consola se empareja con el PC: introduce en la interfaz web de Sunshine el PIN que muestra."
+ },
+ {
+  "en": "Stats",
+  "uk": "Статистика",
+  "fr": "Stats",
+  "es": "Estadísticas"
+ },
+ {
+  "en": "Stats position",
+  "uk": "Позиція статистики",
+  "fr": "Position des stats",
+  "es": "Posición de estadísticas"
+ },
+ {
+  "en": "Stats size",
+  "uk": "Розмір статистики",
+  "fr": "Taille des stats",
+  "es": "Tamaño de estadísticas"
+ },
+ {
+  "en": "Stats: %s",
+  "uk": "Статистика: %s",
+  "fr": "Stats: %s",
+  "es": "Estadísticas: %s"
+ },
+ {
+  "en": "Stop mirroring",
+  "uk": "Зупинити повтор екрана",
+  "fr": "Arrêter la recopie",
+  "es": "Dejar de duplicar"
+ },
+ {
+  "en": "Stopped",
+  "uk": "Зупинено",
+  "fr": "Arrêté",
+  "es": "Detenido"
+ },
+ {
+  "en": "Stopped: a stream started.",
+  "uk": "Зупинено: почалася трансляція.",
+  "fr": "Arrêté: un stream a démarré.",
+  "es": "Detenido: empezó una transmisión."
+ },
+ {
+  "en": "Stopping",
+  "uk": "Зупинка",
+  "fr": "Arrêt",
+  "es": "Deteniendo"
+ },
+ {
+  "en": "Stream",
+  "uk": "Трансляція",
+  "fr": "Stream",
+  "es": "Transmitir"
+ },
+ {
+  "en": "Stream it",
+  "uk": "Транслювати",
+  "fr": "Le streamer",
+  "es": "Transmitir"
+ },
+ {
+  "en": "Stream menu",
+  "uk": "Меню трансляції",
+  "fr": "Menu du stream",
+  "es": "Menú de transmisión"
+ },
+ {
+  "en": "Streaming",
+  "uk": "Трансляція",
+  "fr": "Streaming",
+  "es": "Transmitiendo"
+ },
+ {
+  "en": "Streams games from a PC running Sunshine, Apollo or Vibeshine to an Xbox 360 (RGH, Aurora).",
+  "uk": "Транслює ігри з ПК, на якому працює Sunshine, Apollo або Vibeshine, на Xbox 360 (RGH, Aurora).",
+  "fr": "Streame les jeux d'un PC où tourne Sunshine, Apollo ou Vibeshine vers une Xbox 360 (RGH, Aurora).",
+  "es": "Transmite juegos desde un PC con Sunshine, Apollo o Vibeshine a una Xbox 360 (RGH, Aurora)."
+ },
+ {
+  "en": "Sunshine may be starting up or restarting: try again in a moment.",
+  "uk": "Можливо, Sunshine запускається чи перезапускається: спробуйте ще раз за мить.",
+  "fr": "Sunshine est peut-être en train de démarrer ou de redémarrer: réessayez dans un instant.",
+  "es": "Puede que Sunshine se esté iniciando o reiniciando: vuelve a intentarlo en un momento."
+ },
+ {
+  "en": "Switches to the window used before.",
+  "uk": "Перемикає на попереднє вікно.",
+  "fr": "Passe à la fenêtre utilisée avant.",
+  "es": "Cambia a la ventana usada antes."
+ },
+ {
+  "en": "Tab",
+  "uk": "Tab",
+  "fr": "Tab",
+  "es": "Tab"
+ },
+ {
+  "en": "Tabs",
+  "uk": "Вкладки",
+  "fr": "Onglets",
+  "es": "Pestañas"
+ },
+ {
+  "en": "Test modes. No drawing: video is decoded but never shown. No decoding: video is received only.",
+  "uk": "Тестові режими. Без виведення: відео декодується, але не показується. Без декодування: відео лише приймається.",
+  "fr": "Modes de test. Sans affichage: la vidéo est décodée mais jamais montrée. Sans décodage: la vidéo est seulement reçue.",
+  "es": "Modos de prueba. Sin dibujar: el vídeo se decodifica pero nunca se muestra. Sin decodificar: el vídeo solo se recibe."
+ },
+ {
+  "en": "Test switch. Off: video is decoded but never drawn.",
+  "uk": "Тестовий перемикач. Вимкнено: відео декодується, але не виводиться.",
+  "fr": "Option de test. Désactivé: la vidéo est décodée mais jamais affichée.",
+  "es": "Interruptor de prueba. Desactivado: el vídeo se decodifica pero nunca se dibuja."
+ },
+ {
+  "en": "Test switch. Off: video is received but never decoded, and the picture stays frozen.",
+  "uk": "Тестовий перемикач. Вимкнено: відео приймається, але не декодується, і зображення застигає.",
+  "fr": "Option de test. Désactivé: la vidéo est reçue mais jamais décodée, et l'image reste figée.",
+  "es": "Interruptor de prueba. Desactivado: el vídeo se recibe pero nunca se decodifica, y la imagen se queda congelada."
+ },
+ {
+  "en": "That app isn't on the PC",
+  "uk": "Цієї програми немає на ПК",
+  "fr": "Cette appli n'est pas sur le PC",
+  "es": "Esa app no está en el PC"
+ },
+ {
+  "en": "That didn't work",
+  "uk": "Не вдалося",
+  "fr": "Ça n'a pas marché",
+  "es": "Eso no funcionó"
+ },
+ {
+  "en": "The PC couldn't start the app",
+  "uk": "ПК не зміг запустити програму",
+  "fr": "Le PC n'a pas pu lancer l'appli",
+  "es": "El PC no pudo abrir la app"
+ },
+ {
+  "en": "The PC didn't send its app list",
+  "uk": "ПК не надіслав список програм",
+  "fr": "Le PC n'a pas envoyé sa liste d'applis",
+  "es": "El PC no envió su lista de apps"
+ },
+ {
+  "en": "The PC running Sunshine or Apollo. A shows your saved PCs to switch between, searches the network for more, or lets you type an address. Each PC keeps its own games.",
+  "uk": "ПК, на якому працює Sunshine або Apollo. A показує збережені ПК для перемикання, шукає інші в мережі або дає ввести адресу. Кожен ПК має власні ігри.",
+  "fr": "Le PC où tourne Sunshine ou Apollo. A affiche vos PC enregistrés pour passer de l'un à l'autre, cherche d'autres PC sur le réseau, ou permet de saisir une adresse. Chaque PC garde ses propres jeux.",
+  "es": "El PC que ejecuta Sunshine o Apollo. A muestra tus PC guardados para cambiar entre ellos, busca más en la red o te deja escribir una dirección. Cada PC guarda sus propios juegos."
+ },
+ {
+  "en": "The PC you stream from, waking it when it sleeps, and reconnecting to the last game when Moonlight opens.",
+  "uk": "ПК, з якого йде трансляція, його пробудження зі сну та повторне підключення до останньої гри під час запуску Moonlight.",
+  "fr": "Le PC d'où vous streamez, son réveil quand il est en veille, et la reconnexion au dernier jeu à l'ouverture de Moonlight.",
+  "es": "El PC desde el que transmites, despertarlo cuando duerme y reconectar al último juego cuando se abre Moonlight."
+ },
+ {
+  "en": "The Wi-Fi may have hiccuped. Try again, or lower the Bitrate (Video tab).",
+  "uk": "Можливо, Wi-Fi дав збій. Спробуйте ще раз або зменште «Бітрейт» (вкладка «Відео»).",
+  "fr": "Le Wi-Fi a peut-être eu un raté. Réessayez, ou baissez le Débit (onglet Vidéo).",
+  "es": "Puede que el Wi-Fi haya tenido un tropiezo. Vuelve a intentarlo o baja la Tasa de bits (pestaña Vídeo)."
+ },
+ {
+  "en": "The app keeps running on the PC: Connect resumes it.",
+  "uk": "Програма продовжує працювати на ПК: «Підключити» відновить її.",
+  "fr": "L'appli continue de tourner sur le PC: Connecter la reprend.",
+  "es": "La app sigue abierta en el PC: Conectar la reanuda."
+ },
+ {
+  "en": "The app may still be running on the PC",
+  "uk": "Програма може досі працювати на ПК",
+  "fr": "L'appli tourne peut-être encore sur le PC",
+  "es": "Puede que la app siga abierta en el PC"
+ },
+ {
+  "en": "The app to start on the PC. A picks one from the PC's list, X types a name.",
+  "uk": "Програма, яку запустити на ПК. A вибирає її зі списку ПК, X дає ввести назву.",
+  "fr": "L'appli à lancer sur le PC. A en choisit une dans la liste du PC, X permet de saisir un nom.",
+  "es": "La app que se abre en el PC. A elige una de la lista del PC, X escribe un nombre."
+ },
+ {
+  "en": "The connection dropped",
+  "uk": "З'єднання обірвалося",
+  "fr": "La connexion a été coupée",
+  "es": "Se perdió la conexión"
+ },
+ {
+  "en": "The controller as the PC's mouse, typing, and keys like Esc and Alt + Tab.",
+  "uk": "Контролер як миша ПК, введення тексту і клавіші на кшталт Esc і Alt + Tab.",
+  "fr": "La manette comme souris du PC, la saisie, et des touches comme Esc et Alt + Tab.",
+  "es": "El mando como ratón del PC, escribir, y teclas como Esc y Alt + Tab."
+ },
+ {
+  "en": "The controller becomes the PC's mouse: the right stick moves the pointer, A clicks.",
+  "uk": "Контролер стає мишею ПК: правий стік рухає вказівник, A клацає.",
+  "fr": "La manette devient la souris du PC: le stick droit déplace le pointeur, A clique.",
+  "es": "El mando pasa a ser el ratón del PC: el stick derecho mueve el puntero, A hace clic."
+ },
+ {
+  "en": "The controller becomes the PC's mouse: the right stick moves the pointer, A clicks. X here in the menu switches it too.",
+  "uk": "Контролер стає мишею ПК: правий стік рухає вказівник, A клацає. X тут у меню теж перемикає режим.",
+  "fr": "La manette devient la souris du PC: le stick droit déplace le pointeur, A clique. X ici dans le menu l'active aussi.",
+  "es": "El mando pasa a ser el ratón del PC: el stick derecho mueve el puntero, A hace clic. X aquí en el menú también lo cambia."
+ },
+ {
+  "en": "The controller's Guide button: Steam opens Big Picture on it.",
+  "uk": "Кнопка Guide контролера: Steam відкриває на ній Big Picture.",
+  "fr": "Le bouton Guide de la manette: Steam y ouvre Big Picture.",
+  "es": "El botón Guide del mando: Steam abre Big Picture con él."
+ },
+ {
+  "en": "The download didn't finish",
+  "uk": "Завантаження не завершилося",
+  "fr": "Le téléchargement n'a pas abouti",
+  "es": "La descarga no terminó"
+ },
+ {
+  "en": "The download didn't match the release: thrown away.",
+  "uk": "Завантажене не збіглося з випуском: його видалено.",
+  "fr": "Le téléchargement ne correspondait pas à la version: supprimé.",
+  "es": "La descarga no coincidía con la versión publicada: descartada."
+ },
+ {
+  "en": "The frame rate the phone is asked to send. 30 fps eases the console's decoding.",
+  "uk": "Частота кадрів, яку просять у телефона. 30 fps полегшує декодування консолі.",
+  "fr": "La fréquence d'images demandée au téléphone. 30 fps soulage le décodage de la console.",
+  "es": "La frecuencia de imagen que se pide al teléfono. 30 fps alivia la decodificación de la consola."
+ },
+ {
+  "en": "The game keeps running on the PC",
+  "uk": "Гра продовжує працювати на ПК",
+  "fr": "Le jeu continue de tourner sur le PC",
+  "es": "El juego sigue abierto en el PC"
+ },
+ {
+  "en": "The host ended the stream.",
+  "uk": "Хост завершив трансляцію.",
+  "fr": "L'hôte a mis fin au stream.",
+  "es": "El anfitrión terminó la transmisión."
+ },
+ {
+  "en": "The host lists no apps.",
+  "uk": "Хост не має жодної програми.",
+  "fr": "L'hôte ne propose aucune appli.",
+  "es": "El anfitrión no tiene apps."
+ },
+ {
+  "en": "The menus in Ukrainian, French and Spanish (Settings, Look, Language).",
+  "uk": "Меню українською, французькою та іспанською (Налаштування, Вигляд, Мова).",
+  "fr": "Les menus en ukrainien, français et espagnol (Paramètres, Apparence, Langue).",
+  "es": "Los menús en ucraniano, francés y español (Ajustes, Aspecto, Idioma)."
+ },
+ {
+  "en": "The menus' accent colour: the selection, buttons, switches and the logo.",
+  "uk": "Акцентний колір меню: виділення, кнопки, перемикачі й логотип.",
+  "fr": "La couleur d'accent des menus: la sélection, les boutons, les interrupteurs et le logo.",
+  "es": "El color de acento de los menús: la selección, los botones, los interruptores y el logotipo."
+ },
+ {
+  "en": "The menus' language. Auto follows the console's: French, Spanish, or English for any other.",
+  "uk": "Мова меню. «Авто» бере мову консолі: французька, іспанська або англійська для решти.",
+  "fr": "La langue des menus. Auto suit celle de la console: français, espagnol, ou anglais pour toute autre.",
+  "es": "El idioma de los menús. Auto sigue al de la consola: francés, español, o inglés para cualquier otro."
+ },
+ {
+  "en": "The on-screen keyboard did not open. Try again.",
+  "uk": "Екранна клавіатура не відкрилася. Спробуйте ще раз.",
+  "fr": "Le clavier à l'écran ne s'est pas ouvert. Réessayez.",
+  "es": "El teclado en pantalla no se abrió. Inténtalo de nuevo."
+ },
+ {
+  "en": "The screen size phones are offered. 1440 (1440×1080): portrait at full height, landscape a little narrower so it plays at up to 60 fps. 1920 (1920×1080): the sharpest landscape, and right for a Mac, but it slows in fast motion. 720 (1280×720): the smoothest.",
+  "uk": "Розмір екрана, який пропонують телефонам. 1440 (1440×1080): книжкова орієнтація на всю висоту, альбомна трохи вужча, тож іде до 60 fps. 1920 (1920×1080): найчіткіша альбомна, підходить для Mac, але сповільнюється у швидкому русі. 720 (1280×720): найплавніша.",
+  "fr": "La taille d'écran proposée aux téléphones. 1440 (1440×1080): portrait en pleine hauteur, paysage un peu plus étroit pour tourner jusqu'à 60 fps. 1920 (1920×1080): le paysage le plus net, idéal pour un Mac, mais ralentit dans les mouvements rapides. 720 (1280×720): le plus fluide.",
+  "es": "El tamaño de pantalla que se ofrece a los teléfonos. 1440 (1440×1080): vertical a altura completa, horizontal algo más estrecho para que vaya a hasta 60 fps. 1920 (1920×1080): el horizontal más nítido, y el adecuado para un Mac, pero se ralentiza con movimiento rápido. 720 (1280×720): el más fluido."
+ },
+ {
+  "en": "The stream didn't start",
+  "uk": "Трансляція не почалася",
+  "fr": "Le stream n'a pas démarré",
+  "es": "La transmisión no empezó"
+ },
+ {
+  "en": "The stream's size. 1080p needs the PC to send CAVLC: in Sunshine, Apollo or Vibeshine, Prefer CAVLC over CABAC. The Software encoder's ultrafast preset is CAVLC by itself.",
+  "uk": "Розмір трансляції. Для 1080p ПК має надсилати CAVLC: у Sunshine, Apollo або Vibeshine увімкніть Prefer CAVLC over CABAC. Пресет ultrafast програмного кодувальника сам дає CAVLC.",
+  "fr": "La taille du stream. Le 1080p demande que le PC envoie du CAVLC: dans Sunshine, Apollo ou Vibeshine, Prefer CAVLC over CABAC. Le preset ultrafast de l'encodeur logiciel est en CAVLC de lui-même.",
+  "es": "El tamaño de la transmisión. 1080p necesita que el PC envíe CAVLC: en Sunshine, Apollo o Vibeshine, Prefer CAVLC over CABAC. El preset ultrafast del codificador Software ya es CAVLC."
+ },
+ {
+  "en": "Theme",
+  "uk": "Тема",
+  "fr": "Thème",
+  "es": "Tema"
+ },
+ {
+  "en": "Toggle",
+  "uk": "Перемкнути",
+  "fr": "Basculer",
+  "es": "Alternar"
+ },
+ {
+  "en": "Top left",
+  "uk": "Угорі ліворуч",
+  "fr": "Haut gauche",
+  "es": "Arriba izq."
+ },
+ {
+  "en": "Top right",
+  "uk": "Угорі праворуч",
+  "fr": "Haut droite",
+  "es": "Arriba der."
+ },
+ {
+  "en": "Try again",
+  "uk": "Спробувати ще",
+  "fr": "Réessayer",
+  "es": "Reintentar"
+ },
+ {
+  "en": "Turn on",
+  "uk": "Увімкнути",
+  "fr": "Activer",
+  "es": "Activar"
+ },
+ {
+  "en": "Type",
+  "uk": "Текст",
+  "fr": "Saisir",
+  "es": "Escribir"
+ },
+ {
+  "en": "Type a name",
+  "uk": "Ввести назву",
+  "fr": "Saisir un nom",
+  "es": "Escribir nombre"
+ },
+ {
+  "en": "Type an address",
+  "uk": "Ввести адресу",
+  "fr": "Saisir une adresse",
+  "es": "Escribir dirección"
+ },
+ {
+  "en": "Type text",
+  "uk": "Ввести текст",
+  "fr": "Saisir du texte",
+  "es": "Escribir texto"
+ },
+ {
+  "en": "Up to date: %s is the newest version.",
+  "uk": "Оновлень немає: версія %s найновіша.",
+  "fr": "À jour: %s est la version la plus récente.",
+  "es": "Al día: %s es la versión más reciente."
+ },
+ {
+  "en": "Use the controller as the PC's mouse, type text, or press Esc, Alt + Tab and other keys.",
+  "uk": "Використовуйте контролер як мишу ПК, вводьте текст або натискайте Esc, Alt + Tab та інші клавіші.",
+  "fr": "Utilisez la manette comme souris du PC, saisissez du texte, ou appuyez sur Esc, Alt + Tab et d'autres touches.",
+  "es": "Usa el mando como ratón del PC, escribe texto o pulsa Esc, Alt + Tab y otras teclas."
+ },
+ {
+  "en": "Version %s",
+  "uk": "Версія %s",
+  "fr": "Version %s",
+  "es": "Versión %s"
+ },
+ {
+  "en": "Version %s is ready",
+  "uk": "Версія %s готова",
+  "fr": "La version %s est prête",
+  "es": "La versión %s está lista"
+ },
+ {
+  "en": "Version %s is ready: restart to install it.",
+  "uk": "Версія %s готова: перезапустіть, щоб установити.",
+  "fr": "La version %s est prête: redémarrez pour l'installer.",
+  "es": "La versión %s está lista: reinicia para instalarla."
+ },
+ {
+  "en": "Video",
+  "uk": "Відео",
+  "fr": "Vidéo",
+  "es": "Vídeo"
+ },
+ {
+  "en": "Video codec",
+  "uk": "Відеокодек",
+  "fr": "Codec vidéo",
+  "es": "Códec de vídeo"
+ },
+ {
+  "en": "Video decoding is off: turn it back on to play.",
+  "uk": "Декодування відео вимкнено: увімкніть його знову, щоб грати.",
+  "fr": "Le décodage vidéo est désactivé: réactivez-le pour jouer.",
+  "es": "La decodificación de vídeo está desactivada: vuelve a activarla para jugar."
+ },
+ {
+  "en": "Video packet size",
+  "uk": "Розмір відеопакета",
+  "fr": "Taille paquets vidéo",
+  "es": "Tamaño de paquete de vídeo"
+ },
+ {
+  "en": "Video packet size. 1392 means fewer packets a second, which the console's Wi-Fi handles best.",
+  "uk": "Розмір відеопакета. 1392 означає менше пакетів на секунду, з чим Wi-Fi консолі справляється найкраще.",
+  "fr": "Taille des paquets vidéo. 1392 signifie moins de paquets par seconde, ce que le Wi-Fi de la console gère le mieux.",
+  "es": "Tamaño de los paquetes de vídeo. 1392 significa menos paquetes por segundo, que es lo que mejor lleva el Wi-Fi de la consola."
+ },
+ {
+  "en": "Video test",
+  "uk": "Тест відео",
+  "fr": "Test vidéo",
+  "es": "Prueba de vídeo"
+ },
+ {
+  "en": "Violet",
+  "uk": "Фіолетова",
+  "fr": "Violet",
+  "es": "Violeta"
+ },
+ {
+  "en": "WELCOME",
+  "uk": "ВІТАЄМО",
+  "fr": "BIENVENUE",
+  "es": "BIENVENIDO"
+ },
+ {
+  "en": "Waiting for the first frame from the PC…",
+  "uk": "Очікування першого кадру від ПК…",
+  "fr": "En attente de la première image du PC…",
+  "es": "Esperando el primer fotograma del PC…"
+ },
+ {
+  "en": "Wake the PC",
+  "uk": "Будити ПК",
+  "fr": "Réveiller le PC",
+  "es": "Despertar el PC"
+ },
+ {
+  "en": "Wakes a sleeping PC (Wake-on-LAN) before connecting. Wake-on-LAN must be on in the PC's BIOS and network adapter. Learns the PC's address the first time it connects.",
+  "uk": "Будить сплячий ПК (Wake-on-LAN) перед підключенням. Wake-on-LAN має бути ввімкнено в BIOS і мережевому адаптері ПК. Адресу ПК дізнається під час першого підключення.",
+  "fr": "Réveille un PC en veille (Wake-on-LAN) avant de se connecter. Wake-on-LAN doit être activé dans le BIOS et la carte réseau du PC. Apprend l'adresse du PC à la première connexion.",
+  "es": "Despierta un PC dormido (Wake-on-LAN) antes de conectar. Wake-on-LAN debe estar activado en la BIOS y el adaptador de red del PC. Aprende la dirección del PC la primera vez que se conecta."
+ },
+ {
+  "en": "Waking the PC up... (%d s)",
+  "uk": "Пробудження ПК... (%d с)",
+  "fr": "Réveil du PC... (%d s)",
+  "es": "Despertando el PC... (%d s)"
+ },
+ {
+  "en": "What Play shows on the right: the app's cover, lighting the page in its colour, or the moon and its night sky, with its rare events now and then.",
+  "uk": "Що «Грати» показує праворуч: обкладинку програми, що підсвічує сторінку своїм кольором, або місяць і нічне небо з рідкісними подіями час від часу.",
+  "fr": "Ce que Jouer affiche à droite: la jaquette de l'appli, qui éclaire la page de sa couleur, ou la lune et son ciel nocturne, avec ses rares événements de temps en temps.",
+  "es": "Lo que muestra Jugar a la derecha: la portada de la app, que ilumina la página con su color, o la luna y su cielo nocturno, con sus raros sucesos de vez en cuando."
+ },
+ {
+  "en": "What iPhones and Macs see in Screen Mirroring",
+  "uk": "Ім'я, яке iPhone і Mac бачать у «Повтор екрана»",
+  "fr": "Ce que les iPhone et Mac voient dans Recopie de l'écran",
+  "es": "Lo que ven los iPhone y Mac en Duplicar pantalla"
+ },
+ {
+  "en": "What iPhones, iPads and Macs show in their Screen Mirroring list. A opens the keyboard.",
+  "uk": "Ім'я, яке iPhone, iPad і Mac показують у списку «Повтор екрана». A відкриває клавіатуру.",
+  "fr": "Ce que les iPhone, iPad et Mac affichent dans leur liste Recopie de l'écran. A ouvre le clavier.",
+  "es": "Lo que muestran los iPhone, iPad y Mac en su lista de Duplicar pantalla. A abre el teclado."
+ },
+ {
+  "en": "What opens the stream menu while you play, and whether the controller rumbles.",
+  "uk": "Що відкриває меню трансляції під час гри і чи вібрує контролер.",
+  "fr": "Ce qui ouvre le menu du stream pendant que vous jouez, et si la manette vibre.",
+  "es": "Qué abre el menú de transmisión mientras juegas y si el mando vibra."
+ },
+ {
+  "en": "What shows over the game: left and right change it.",
+  "uk": "Що показується поверх гри: ліворуч і праворуч змінюють це.",
+  "fr": "Ce qui s'affiche sur le jeu: gauche et droite le changent.",
+  "es": "Lo que se muestra sobre el juego: izquierda y derecha lo cambian."
+ },
+ {
+  "en": "What you hold for a second while streaming to open the stream menu. The game also gets the press: pick one it doesn't use much.",
+  "uk": "Що утримувати секунду під час трансляції, щоб відкрити меню трансляції. Гра теж отримує натискання: оберіть те, що вона майже не використовує.",
+  "fr": "Ce que vous maintenez une seconde pendant le streaming pour ouvrir le menu du stream. Le jeu reçoit aussi l'appui: choisissez-en un qu'il utilise peu.",
+  "es": "Lo que mantienes pulsado un segundo durante la transmisión para abrir el menú de transmisión. El juego también recibe la pulsación: elige uno que no use mucho."
+ },
+ {
+  "en": "What's new in %s",
+  "uk": "Що нового у %s",
+  "fr": "Nouveautés de %s",
+  "es": "Novedades de %s"
+ },
+ {
+  "en": "When Moonlight opens, it reconnects to the last app straight away, as Start streaming does.",
+  "uk": "Під час запуску Moonlight одразу перепідключається до останньої програми, як «Почати трансляцію».",
+  "fr": "À l'ouverture de Moonlight, se reconnecte tout de suite à la dernière appli, comme Lancer le streaming.",
+  "es": "Al abrir Moonlight, reconecta enseguida con la última app, como hace Iniciar transmisión."
+ },
+ {
+  "en": "Where the game's sound plays, the menus' clicks, and how the sound travels from the PC.",
+  "uk": "Де звучить звук гри, клацання меню і як звук передається з ПК.",
+  "fr": "Où sort le son du jeu, les clics des menus, et comment le son arrive du PC.",
+  "es": "Dónde suena el juego, los clics de los menús y cómo viaja el sonido desde el PC."
+ },
+ {
+  "en": "Where the game's sound plays. Apollo/Sunshine still send the audio stream either way, so this doesn't lighten the console's Wi-Fi.",
+  "uk": "Де звучить звук гри. Apollo/Sunshine все одно надсилають аудіопотік, тож це не розвантажує Wi-Fi консолі.",
+  "fr": "Où sort le son du jeu. Apollo/Sunshine envoient le flux audio dans tous les cas, cela n'allège donc pas le Wi-Fi de la console.",
+  "es": "Dónde suena el juego. Apollo/Sunshine envían el audio igualmente, así que esto no alivia el Wi-Fi de la consola."
+ },
+ {
+  "en": "Which corner of the screen the stats sit in while streaming.",
+  "uk": "У якому куті екрана показується статистика під час трансляції.",
+  "fr": "Le coin de l'écran où se placent les stats pendant le streaming.",
+  "es": "En qué esquina de la pantalla van las estadísticas durante la transmisión."
+ },
+ {
+  "en": "While streaming, hold %s for a second to open the stream menu.",
+  "uk": "Під час трансляції утримуйте %s секунду, щоб відкрити меню трансляції.",
+  "fr": "Pendant le streaming, maintenez %s une seconde pour ouvrir le menu du stream.",
+  "es": "Mientras transmites, mantén %s un segundo para abrir el menú de transmisión."
+ },
+ {
+  "en": "With a hardware encoder's stream, 1080p needs Skip deblocking on (Video tab). A lean stream (the PC's Software encoder, ultrafast preset) doesn't.",
+  "uk": "Для потоку з апаратного кодувальника 1080p потребує ввімкненого «Пропуск деблокінгу» (вкладка «Відео»). Легкому потоку (програмний кодувальник ПК, пресет ultrafast) це не потрібно.",
+  "fr": "Avec le stream d'un encodeur matériel, le 1080p demande Ignorer le déblocage activé (onglet Vidéo). Un stream léger (encodeur logiciel du PC, preset ultrafast) n'en a pas besoin.",
+  "es": "Con la transmisión de un codificador por hardware, 1080p necesita Omitir desbloqueo activado (pestaña Vídeo). Una transmisión ligera (el codificador Software del PC, preset ultrafast) no."
+ },
+ {
+  "en": "Writes moonlight360.log beside the .xex, for finding problems.",
+  "uk": "Записує moonlight360.log поруч із .xex для пошуку проблем.",
+  "fr": "Écrit moonlight360.log à côté du .xex, pour trouver les problèmes.",
+  "es": "Escribe moonlight360.log junto al .xex, para encontrar problemas."
+ },
+ {
+  "en": "Xbox",
+  "uk": "Xbox",
+  "fr": "Xbox",
+  "es": "Xbox"
+ },
+ {
+  "en": "Y, All apps.",
+  "uk": "Y, «Усі програми».",
+  "fr": "Y, Toutes les applis.",
+  "es": "Y, Todas las apps."
+ },
+ {
+  "en": "Your PCs",
+  "uk": "Ваші ПК",
+  "fr": "Vos PC",
+  "es": "Tus PC"
+ },
+ {
+  "en": "and that Host PC is its address",
+  "uk": "і що в «ПК-хост» вказано його адресу",
+  "fr": "et que PC hôte est bien son adresse",
+  "es": "y que PC anfitrión sea su dirección"
+ },
+ {
+  "en": "and that it's the PC at the top right",
+  "uk": "і що це ПК угорі праворуч",
+  "fr": "et qu'il s'agit du PC en haut à droite",
+  "es": "y que sea el PC de arriba a la derecha"
+ },
+ {
+  "en": "last 5 s",
+  "uk": "останні 5 с",
+  "fr": "5 dernières s",
+  "es": "últimos 5 s"
+ },
+ {
+  "en": "moonlight360.log, the newest lines at the bottom",
+  "uk": "moonlight360.log, найновіші рядки внизу",
+  "fr": "moonlight360.log, les lignes les plus récentes en bas",
+  "es": "moonlight360.log, las líneas más nuevas abajo"
+ },
+ {
+  "en": "on %s  ·  %d×%d  ·  %d fps  ·  %d Mbps",
+  "uk": "на %s  ·  %d×%d  ·  %d fps  ·  %d Mbps",
+  "fr": "sur %s  ·  %d×%d  ·  %d fps  ·  %d Mbps",
+  "es": "en %s  ·  %d×%d  ·  %d fps  ·  %d Mbps"
+ },
+ {
+  "en": "version %s  ·  build %s",
+  "uk": "версія %s  ·  збірка %s",
+  "fr": "version %s  ·  build %s",
+  "es": "versión %s  ·  compilación %s"
+ },
+ {
+  "en": "↻  Try again",
+  "uk": "↻  Спробувати ще",
+  "fr": "↻  Réessayer",
+  "es": "↻  Reintentar"
+ }
+]

@@ -1,4 +1,5 @@
 #include "ui/menu.h"
+#include "core/lang.h"
 
 #include "airplay/airplay.h"
 #include "core/update.h"
@@ -68,6 +69,7 @@ enum {
     ITEM_MENU_COMBO,
     ITEM_LOOK,     /* Fresh or Classic (config.h LOOK_*) */
     ITEM_PLAY_PICTURE,   /* Fresh's Play: the app's cover or the moon */
+    ITEM_LANGUAGE,       /* the menus' language (core/lang.h) */
     ITEM_FORGET,         /* Fresh's PC: forget the PC (A held; menu_fresh.inc) */
     ITEM_AIRPLAY,        /* the AirPlay receiver on or off */
     ITEM_AIRPLAY_NAME,   /* what phones see (typed) */
@@ -86,7 +88,7 @@ enum {
     TAB_OTHER,
     TAB_ABOUT,   /* no rows: what the app is and its credits */
     TABS,
-    TAB_ITEMS_MAX = 10,
+    TAB_ITEMS_MAX = 12,
     TABS_MAX = 9,   /* the most tabs a look has: Fresh's Play, seven Settings sections and About */
 };
 
@@ -128,30 +130,30 @@ typedef struct {
 
 /* Classic: five tabs along the top. */
 static const Tab classic_tabs[TABS] = {
-    { "Play", 3, { ITEM_CONNECT, ITEM_APP, ITEM_HOST } },
-    { "Video", 9, { ITEM_RESOLUTION, ITEM_FPS, ITEM_BITRATE, ITEM_CODEC, ITEM_LOW_LATENCY, ITEM_FAST_DECODE,
+    { N_("Play"), 3, { ITEM_CONNECT, ITEM_APP, ITEM_HOST } },
+    { N_("Video"), 9, { ITEM_RESOLUTION, ITEM_FPS, ITEM_BITRATE, ITEM_CODEC, ITEM_LOW_LATENCY, ITEM_FAST_DECODE,
                    ITEM_STATS, ITEM_HUD_CORNER, ITEM_HUD_SIZE } },
-    { "Network", 10, { ITEM_WAKE, ITEM_AUDIO_PACKETS, ITEM_PACKET_SIZE, ITEM_SLICES, ITEM_AIRPLAY, ITEM_AIRPLAY_NAME,
+    { N_("Network"), 10, { ITEM_WAKE, ITEM_AUDIO_PACKETS, ITEM_PACKET_SIZE, ITEM_SLICES, ITEM_AIRPLAY, ITEM_AIRPLAY_NAME,
                        ITEM_AIRPLAY_PICTURE, ITEM_AIRPLAY_FPS, ITEM_AIRPLAY_DELAY, ITEM_AUTO_UPDATE } },
-    { "Other", 10, { ITEM_AUTO_RESUME, ITEM_SHOW_RECENT, ITEM_MENU_COMBO, ITEM_AUDIO_ON_HOST, ITEM_SOUNDS, ITEM_RUMBLE,
-                     ITEM_LOOK, ITEM_THEME, ITEM_VIDEO_TEST, ITEM_LOGGING } },
-    { "About", 0, { 0 } },
+    { N_("Other"), 11, { ITEM_AUTO_RESUME, ITEM_SHOW_RECENT, ITEM_MENU_COMBO, ITEM_AUDIO_ON_HOST, ITEM_SOUNDS, ITEM_RUMBLE,
+                     ITEM_LANGUAGE, ITEM_LOOK, ITEM_THEME, ITEM_VIDEO_TEST, ITEM_LOGGING } },
+    { N_("About"), 0, { 0 } },
 };
 
 /* Fresh: Play, Settings (its sections, chosen from a list at the left) and About (menu_fresh.inc). */
 enum { FRESH_TABS = 9, FRESH_ABOUT = 8 };
 static const Tab fresh_tabs[FRESH_TABS] = {
-    { "Play", 1, { ITEM_CONNECT } },
-    { "Quality", 6, { ITEM_RESOLUTION, ITEM_FPS, ITEM_BITRATE, ITEM_CODEC, ITEM_LOW_LATENCY, ITEM_FAST_DECODE } },
-    { "PC", 4, { ITEM_HOST, ITEM_WAKE, ITEM_AUTO_RESUME, ITEM_FORGET } },
-    { "Controls", 2, { ITEM_MENU_COMBO, ITEM_RUMBLE } },
-    { "Sound", 3, { ITEM_AUDIO_ON_HOST, ITEM_SOUNDS, ITEM_AUDIO_PACKETS } },
-    { "Look", 7, { ITEM_LOOK, ITEM_PLAY_PICTURE, ITEM_THEME, ITEM_SHOW_RECENT, ITEM_STATS, ITEM_HUD_CORNER,
-                   ITEM_HUD_SIZE } },
-    { "AirPlay", 5, { ITEM_AIRPLAY, ITEM_AIRPLAY_NAME, ITEM_AIRPLAY_PICTURE, ITEM_AIRPLAY_FPS, ITEM_AIRPLAY_DELAY } },
-    { "Advanced", 6, { ITEM_PACKET_SIZE, ITEM_SLICES, ITEM_VIDEO_TEST, ITEM_LOGGING, ITEM_AUTO_UPDATE,
+    { N_("Play"), 1, { ITEM_CONNECT } },
+    { N_("Quality"), 6, { ITEM_RESOLUTION, ITEM_FPS, ITEM_BITRATE, ITEM_CODEC, ITEM_LOW_LATENCY, ITEM_FAST_DECODE } },
+    { N_("PC"), 4, { ITEM_HOST, ITEM_WAKE, ITEM_AUTO_RESUME, ITEM_FORGET } },
+    { N_("Controls"), 2, { ITEM_MENU_COMBO, ITEM_RUMBLE } },
+    { N_("Sound"), 3, { ITEM_AUDIO_ON_HOST, ITEM_SOUNDS, ITEM_AUDIO_PACKETS } },
+    { N_("Look"), 8, { ITEM_LANGUAGE, ITEM_LOOK, ITEM_PLAY_PICTURE, ITEM_THEME, ITEM_SHOW_RECENT, ITEM_STATS,
+                       ITEM_HUD_CORNER, ITEM_HUD_SIZE } },
+    { N_("AirPlay"), 5, { ITEM_AIRPLAY, ITEM_AIRPLAY_NAME, ITEM_AIRPLAY_PICTURE, ITEM_AIRPLAY_FPS, ITEM_AIRPLAY_DELAY } },
+    { N_("Advanced"), 6, { ITEM_PACKET_SIZE, ITEM_SLICES, ITEM_VIDEO_TEST, ITEM_LOGGING, ITEM_AUTO_UPDATE,
                        ITEM_UPDATE_CHECK } },
-    { "About", 0, { 0 } },
+    { N_("About"), 0, { 0 } },
 };
 
 /* The look's tabs (set_look). */
@@ -319,6 +321,17 @@ static int index_of(const int *values, int count, int value)
 }
 
 /* The next of count choices from i (unknown: the first). */
+/* The Language row's value, in the language's own words: "Auto (Français)" when it follows the console. */
+static const char *language_name(void)
+{
+    static char text[48];
+    if (config->language == LANG_AUTO)
+        snprintf(text, sizeof text, "%s (%s)", T("Auto"), lang_name(lang_current()));
+    else
+        snprintf(text, sizeof text, "%s", lang_name((Lang)config->language));
+    return text;
+}
+
 static int step_choice(int i, int count, int step)
 {
     return i < 0 ? 0 : (i + step + count) % count;
@@ -457,6 +470,10 @@ static void change(int item, int step)
     case ITEM_PLAY_PICTURE:
         config->play_moon = !config->play_moon;
         break;
+    case ITEM_LANGUAGE:
+        config->language = step_choice(config->language, LANGS, step);
+        lang_set((Lang)config->language);
+        break;
     case ITEM_LOOK:   /* the other look's tabs, on the same row */
         config->look = config->look == LOOK_CLASSIC ? LOOK_FRESH : LOOK_CLASSIC;
         set_look();
@@ -472,10 +489,10 @@ static void change(int item, int step)
 
 static void open_keyboard(int item, uint32_t user)
 {
-    const char *title = item == ITEM_HOST ? "Host PC" : item == ITEM_AIRPLAY_NAME ? "AirPlay name" : "App";
-    const char *description = item == ITEM_HOST ? "IP address of the PC running Sunshine, e.g. 192.168.1.100"
-                              : item == ITEM_AIRPLAY_NAME ? "What iPhones and Macs see in Screen Mirroring"
-                                                          : "Name of the Sunshine app to start, e.g. Desktop";
+    const char *title = item == ITEM_HOST ? T("Host PC") : item == ITEM_AIRPLAY_NAME ? T("AirPlay name") : T("App");
+    const char *description = item == ITEM_HOST ? T("IP address of the PC running Sunshine, e.g. 192.168.1.100")
+                              : item == ITEM_AIRPLAY_NAME ? T("What iPhones and Macs see in Screen Mirroring")
+                                                          : T("Name of the Sunshine app to start, e.g. Desktop");
     to_utf16(keyboard_title, sizeof keyboard_title / 2, title);
     to_utf16(keyboard_description, sizeof keyboard_description / 2, description);
     to_utf16(keyboard_default, sizeof keyboard_default / 2,
@@ -487,7 +504,7 @@ static void open_keyboard(int item, uint32_t user)
         keyboard_item = item;
     } else {
         printf("[W] menu: keyboard did not open: 0x%08X\n", (unsigned)ret);
-        menu_set_message("The on-screen keyboard did not open. Try again.");
+        menu_set_message(T("The on-screen keyboard did not open. Try again."));
     }
 }
 
@@ -768,7 +785,7 @@ static MenuAction activate(int item, uint32_t pad)
         return MENU_NONE;
     case ITEM_APP:
         if (!config->host[0]) {
-            menu_set_message("Set the host PC's IP address first.");
+            menu_set_message(T("Set the host PC's IP address first."));
             select_item(ITEM_HOST);
             return MENU_NONE;
         }
@@ -898,33 +915,33 @@ static void draw_notice(uint32_t width, uint32_t height)
     enum { W = 780, PAD = 40, CHARS = (W - 2 * PAD - 22) / 10, LINE = 24 };
     /* What this version brought: its fixes alone for someone coming from the same 0.x (they saw the rest then),
      * the features and then the fixes for anyone else. */
-    static const char *const features[] = { APP_WHATS_NEW }, *const fixes[] = { APP_WHATS_NEW_FIXES };
-    const char *news[COUNT(features) + COUNT(fixes)];
+    static const char *const features[] = { APP_WHATS_NEW }, *const fixes[] = { APP_WHATS_NEW_FIXES NULL };
+    const char *news[COUNT(features) + COUNT(fixes)];   /* fixes ends with NULL */
     unsigned news_count = 0;
     const char *const dot = strchr(APP_VERSION, '.'), *const minor = dot ? strchr(dot + 1, '.') : NULL;
     const bool same_minor = minor && !strncmp(config->seen_version, APP_VERSION, (size_t)(minor - APP_VERSION) + 1);
     for (unsigned i = 0; i < COUNT(features) && !same_minor; i++)
         news[news_count++] = features[i];
-    for (unsigned i = 0; i < COUNT(fixes); i++)
+    for (unsigned i = 0; fixes[i]; i++)
         news[news_count++] = fixes[i];
-    static const char offer[] =
+    static const char *const offer = N_(
         "Moonlight can look on GitHub for a newer version each time it starts and download it. It asks before "
         "restarting into it, and never does so while a stream runs.\n\nIt stays off unless you turn it on, and you "
-        "can change it any time in Settings, Advanced.";
-    static const char ready[] = "It is downloaded and checked. Restarting takes a few seconds and installs it. "
-                                "Your settings and pairing stay as they are.";
+        "can change it any time in Settings, Advanced.");
+    static const char *const ready = N_("It is downloaded and checked. Restarting takes a few seconds and installs it. "
+                                "Your settings and pairing stay as they are.");
     char title[64], wrapped[1024];
-    const char *body = notice == NOTICE_OFFER ? offer : ready;
+    const char *body = T(notice == NOTICE_OFFER ? offer : ready);
     int lines = 0;
     if (notice == NOTICE_NEW) {
-        snprintf(title, sizeof title, "What's new in %s", APP_VERSION);
+        snprintf(title, sizeof title, T("What's new in %s"), APP_VERSION);
         for (unsigned i = 0; i < news_count; i++)
-            lines += gfx_wrap(wrapped, sizeof wrapped, news[i], CHARS);
+            lines += gfx_wrap(wrapped, sizeof wrapped, T(news[i]), CHARS);
     } else {
         if (notice == NOTICE_OFFER)
-            snprintf(title, sizeof title, "Automatic updates");
+            snprintf(title, sizeof title, "%s", T("Automatic updates"));
         else
-            snprintf(title, sizeof title, "Version %s is ready", notice_version);
+            snprintf(title, sizeof title, T("Version %s is ready"), notice_version);
         lines = gfx_wrap(wrapped, sizeof wrapped, body, CHARS + 2);
     }
     const int32_t body_h = lines * LINE + (notice == NOTICE_NEW ? ((int)news_count - 1) * 14 : 0);
@@ -940,7 +957,7 @@ static void draw_notice(uint32_t width, uint32_t height)
     int32_t ty = y + PAD + 40 + 20;
     if (notice == NOTICE_NEW) {
         for (unsigned i = 0; i < news_count; i++) {
-            const int n = gfx_wrap(wrapped, sizeof wrapped, news[i], CHARS);
+            const int n = gfx_wrap(wrapped, sizeof wrapped, T(news[i]), CHARS);
             gfx_circle((float)(x + PAD + 5), (float)ty + 10.0f, 4.0f, THEME_ACCENT);
             notice_lines(x + PAD + 22, ty, THEME_TEXT_2, wrapped, LINE);
             ty += n * LINE + 14;
@@ -950,15 +967,15 @@ static void draw_notice(uint32_t width, uint32_t height)
     }
     const int32_t by = y + h - PAD - 44 + 8, right = x + W - PAD;
     if (notice == NOTICE_NEW) {
-        notice_button(right, by, "Continue", true);
-        static const char *const labels[] = { "Continue" };
+        notice_button(right, by, T("Continue"), true);
+        static const char *const labels[] = { N_("Continue") };
         ui_draw_hints("A", labels);
     } else {
-        const char *const no = notice == NOTICE_OFFER ? "Not now" : "Later";
-        const char *const yes = notice == NOTICE_OFFER ? "Turn on" : "Restart now";
+        const char *const no = notice == NOTICE_OFFER ? T("Not now") : T("Later");
+        const char *const yes = notice == NOTICE_OFFER ? T("Turn on") : T("Restart now");
         const int32_t w = notice_button(right, by, no, notice_choice == 1);
         notice_button(right - w - 14, by, yes, notice_choice == 0);
-        const char *const labels[] = { "Choose", no };
+        const char *const labels[] = { N_("Choose"), no };
         ui_draw_hints("AB", labels);
     }
 }
@@ -1149,49 +1166,49 @@ static void friendly_error(const char *raw, const char **title, const char **adv
     static const struct {
         const char *match, *title, *advice;
     } known[] = {
-        { "Could not reach", "Can't reach the PC",
-          "Check the PC is on and Sunshine or Apollo is running, and that Host PC is its address. Wake the PC "
-          "(Network tab) can wake a sleeping one." },
-        { "Pairing failed", "Pairing didn't finish",
-          "Enter the PIN on Sunshine's web UI (its PIN page) within a minute of it showing here, then try again." },
-        { "No app named", "That app isn't on the PC", "Pick one from the PC's list: App, on this tab." },
-        { "Could not get the app list", "The PC didn't send its app list",
-          "Sunshine may be starting up or restarting: try again in a moment." },
-        { "Another app is running", "Another app is running on the PC",
-          "Close it on the PC (or Quit it from the stream menu), then try again." },
-        { "Could not start \"", "The PC couldn't start the app",
-          "Check the app runs on the PC, and that the PC isn't already streaming to another device." },
-        { "Could not connect the stream", "The stream didn't start",
-          "A firewall on the PC may block the stream's ports (UDP 47998-48010). Try again. If it keeps failing, "
-          "restart Sunshine." },
-        { "Connection lost", "The connection dropped",
-          "The Wi-Fi may have hiccuped. Try again, or lower the Bitrate (Video tab)." },
-        { "Could not create keys", "Couldn't set up the console's keys",
-          "Check there's free space on the drive Moonlight is on." },
-        { "Could not load the new keys", "Couldn't set up the console's keys",
-          "Check there's free space on the drive Moonlight is on." },
-        { "Could not start the session thread", "Moonlight couldn't start connecting", "Restart Moonlight." },
-        { "closing \"", "The app may still be running on the PC", "Close it on the PC if it's still open." },
+        { "Could not reach", N_("Can't reach the PC"),
+          N_("Check the PC is on and Sunshine or Apollo is running, and that Host PC is its address. Wake the PC "
+          "(Network tab) can wake a sleeping one.") },
+        { "Pairing failed", N_("Pairing didn't finish"),
+          N_("Enter the PIN on Sunshine's web UI (its PIN page) within a minute of it showing here, then try again.") },
+        { "No app named", N_("That app isn't on the PC"), N_("Pick one from the PC's list: App, on this tab.") },
+        { "Could not get the app list", N_("The PC didn't send its app list"),
+          N_("Sunshine may be starting up or restarting: try again in a moment.") },
+        { "Another app is running", N_("Another app is running on the PC"),
+          N_("Close it on the PC (or Quit it from the stream menu), then try again.") },
+        { "Could not start \"", N_("The PC couldn't start the app"),
+          N_("Check the app runs on the PC, and that the PC isn't already streaming to another device.") },
+        { "Could not connect the stream", N_("The stream didn't start"),
+          N_("A firewall on the PC may block the stream's ports (UDP 47998-48010). Try again. If it keeps failing, "
+          "restart Sunshine.") },
+        { "Connection lost", N_("The connection dropped"),
+          N_("The Wi-Fi may have hiccuped. Try again, or lower the Bitrate (Video tab).") },
+        { "Could not create keys", N_("Couldn't set up the console's keys"),
+          N_("Check there's free space on the drive Moonlight is on.") },
+        { "Could not load the new keys", N_("Couldn't set up the console's keys"),
+          N_("Check there's free space on the drive Moonlight is on.") },
+        { "Could not start the session thread", N_("Moonlight couldn't start connecting"), N_("Restart Moonlight.") },
+        { "closing \"", N_("The app may still be running on the PC"), N_("Close it on the PC if it's still open.") },
     };
     *title = *advice = NULL;
     for (size_t i = 0; i < sizeof known / sizeof known[0]; i++)
         if (strstr(raw, known[i].match)) {
-            *title = known[i].title;
-            *advice = known[i].advice;
+            *title = T(known[i].title);
+            *advice = T(known[i].advice);
             return;
         }
 }
 
 /* 1080p at 60 fps: 23 ms a frame as hardware encoders send it, 12 from x264's ultrafast preset, which leaves out the
  * deblocking filter and sub-pixel motion (decbench, 2026-11-23). README: "Lean stream". */
-#define LEAN_NOTICE \
+#define LEAN_NOTICE N_( \
     "1080p at 60 fps needs a lean stream: in Sunshine, Apollo or Vibeshine on the PC, force the Software encoder " \
-    "and set its preset to ultrafast. The stats then say \"lean\"."
+    "and set its preset to ultrafast. The stats then say \"lean\".")
 
 /* For both rows that make airplay_too_heavy. */
-#define AIRPLAY_HEAVY_NOTICE \
+#define AIRPLAY_HEAVY_NOTICE N_( \
     "1920 at 60 fps is more than the console can decode when a lot moves on the phone's screen: the picture stutters " \
-    "and falls behind the phone. For smooth mirroring choose 30 fps, or the 1440 or 720 size."
+    "and falls behind the phone. For smooth mirroring choose 30 fps, or the 1440 or 720 size.")
 
 /* What the selected item does, and a warning when its value hurts. */
 static void item_help(int item, const char **help, const char **warning)
@@ -1199,56 +1216,56 @@ static void item_help(int item, const char **help, const char **warning)
     *warning = NULL;
     switch (item) {
     case ITEM_CONNECT:
-        *help = config->host[0] ? "Starts the app on your PC and streams it. The first time, the console pairs with the "
-                                  "PC: enter the PIN it shows in Sunshine's web UI."
-                                : "Enter the IP address of the PC running Sunshine or Apollo to begin.";
+        *help = config->host[0] ? T("Starts the app on your PC and streams it. The first time, the console pairs with the "
+                                  "PC: enter the PIN it shows in Sunshine's web UI.")
+                                : T("Enter the IP address of the PC running Sunshine or Apollo to begin.");
         break;
     case ITEM_HOST:
-        *help = "The PC running Sunshine or Apollo. A shows your saved PCs to switch between, searches the network "
-                "for more, or lets you type an address. Each PC keeps its own games.";
+        *help = T("The PC running Sunshine or Apollo. A shows your saved PCs to switch between, searches the network "
+                "for more, or lets you type an address. Each PC keeps its own games.");
         break;
     case ITEM_APP:
-        *help = "The app to start on the PC. A picks one from the PC's list, X types a name.";
+        *help = T("The app to start on the PC. A picks one from the PC's list, X types a name.");
         break;
     case ITEM_EXIT:
-        *help = "Leaves Moonlight. A stream's app keeps running on the PC.";
+        *help = T("Leaves Moonlight. A stream's app keeps running on the PC.");
         break;
     case ITEM_RESOLUTION:
-        *help = "The stream's size. 1080p needs the PC to send CAVLC: in Sunshine, Apollo or Vibeshine, Prefer CAVLC "
-                "over CABAC. The Software encoder's ultrafast preset is CAVLC by itself.";
+        *help = T("The stream's size. 1080p needs the PC to send CAVLC: in Sunshine, Apollo or Vibeshine, Prefer CAVLC "
+                "over CABAC. The Software encoder's ultrafast preset is CAVLC by itself.");
         if (config->height > 900 && config->fps > 30 && config->codec != CODEC_MPEG2)   /* MPEG-2 keeps up anyway */
-            *warning = LEAN_NOTICE;
+            *warning = T(LEAN_NOTICE);
         else if (config->height > 900 && !config->fast_decode && config->codec != CODEC_MPEG2)
-            *warning = "With a hardware encoder's stream, 1080p needs Skip deblocking on (Video tab). A lean stream "
-                       "(the PC's Software encoder, ultrafast preset) doesn't.";
+            *warning = T("With a hardware encoder's stream, 1080p needs Skip deblocking on (Video tab). A lean stream "
+                       "(the PC's Software encoder, ultrafast preset) doesn't.");
         break;
     case ITEM_FPS:
-        *help = "Frames a second. 60 needs twice the decoding: fine up to 1600x900, and at 1080p it needs a lean stream.";
+        *help = T("Frames a second. 60 needs twice the decoding: fine up to 1600x900, and at 1080p it needs a lean stream.");
         if (config->height > 900 && config->fps > 30 && config->codec != CODEC_MPEG2)   /* MPEG-2 keeps up anyway */
-            *warning = LEAN_NOTICE;
+            *warning = T(LEAN_NOTICE);
         break;
     case ITEM_BITRATE:
-        *help = "Higher looks sharper, and takes the console longer to decode. With a network cable 30 Mbps works at "
-                "1080p and 60 fps. On the console's Wi-Fi keep to 25 or less.";
+        *help = T("Higher looks sharper, and takes the console longer to decode. With a network cable 30 Mbps works at "
+                "1080p and 60 fps. On the console's Wi-Fi keep to 25 or less.");
         /* A lean 1080p60 stream decodes in 12.8 ms at 30 Mbps (logs, 2026-11-24) and about 1.25 ms more for every
          * 100 kbit a frame (decbench): near 15 ms at 40 Mbps, past the 16.7 there are at 50. Not yet tried. */
         if (on_wifi && config->bitrate_kbps > WIFI_MAX_BITRATE_KBPS)
-            *warning = "On Wi-Fi keep to 25 Mbps or less: the console's Wi-Fi carries about that much, and past it "
-                       "frames are lost and the picture stutters. A network cable takes more.";
+            *warning = T("On Wi-Fi keep to 25 Mbps or less: the console's Wi-Fi carries about that much, and past it "
+                       "frames are lost and the picture stutters. A network cable takes more.");
         else if (config->bitrate_kbps > 40000 && config->height > 900 && config->fps > 30)
-            *warning = "Past 40 Mbps the console probably can't decode 1080p at 60 fps in time: frames would drop. "
-                       "Watch the stats.";
+            *warning = T("Past 40 Mbps the console probably can't decode 1080p at 60 fps in time: frames would drop. "
+                       "Watch the stats.");
         else if (config->bitrate_kbps > 50000)
-            *warning = "Past 50 Mbps is untried on the console: it may not decode every frame in time, and needs a "
-                       "network cable. Watch the stats.";
+            *warning = T("Past 50 Mbps is untried on the console: it may not decode every frame in time, and needs a "
+                       "network cable. Watch the stats.");
         break;
     case ITEM_FAST_DECODE:
-        *help = "About 30% faster decoding: skips H.264's deblocking filter, so the picture is a little blockier. "
-                "Needed for 1080p, unless the PC sends a lean stream (then leave it off).";
+        *help = T("About 30% faster decoding: skips H.264's deblocking filter, so the picture is a little blockier. "
+                "Needed for 1080p, unless the PC sends a lean stream (then leave it off).");
         break;
     case ITEM_LOW_LATENCY:
-        *help = "Draws each frame the moment it's decoded instead of on a fixed beat, so it reaches the TV up to a "
-                "refresh sooner. No tearing. Turn it off if the picture stutters.";
+        *help = T("Draws each frame the moment it's decoded instead of on a fixed beat, so it reaches the TV up to a "
+                "refresh sooner. No tearing. Turn it off if the picture stutters.");
         break;
     case ITEM_STATS: {
         static char text[320];
@@ -1260,63 +1277,63 @@ static void item_help(int item, const char **help, const char **warning)
         break;
     }
     case ITEM_AUDIO_ON_HOST:
-        *help = "Where the game's sound plays. Apollo/Sunshine still send the audio stream either way, so this "
-                "doesn't lighten the console's Wi-Fi.";
+        *help = T("Where the game's sound plays. Apollo/Sunshine still send the audio stream either way, so this "
+                "doesn't lighten the console's Wi-Fi.");
         break;
     case ITEM_AUDIO_PACKETS:
-        *help = "How much sound each packet carries: longer packets mean fewer of them. 20 ms suits a cable and "
-                "Wi-Fi.";
+        *help = T("How much sound each packet carries: longer packets mean fewer of them. 20 ms suits a cable and "
+                "Wi-Fi.");
         if (config->audio_packet_ms < 20)
-            *warning = on_wifi ? "On Wi-Fi the stream gets 20 ms packets whatever is set here: shorter ones make the "
-                                 "console's Wi-Fi adapter stop receiving until a reboot."
-                               : "Only with a network cable: on Wi-Fi the app keeps to 20 ms, as shorter packets make "
-                                 "the console's Wi-Fi adapter stop receiving until a reboot.";
+            *warning = on_wifi ? T("On Wi-Fi the stream gets 20 ms packets whatever is set here: shorter ones make the "
+                                 "console's Wi-Fi adapter stop receiving until a reboot.")
+                               : T("Only with a network cable: on Wi-Fi the app keeps to 20 ms, as shorter packets make "
+                                 "the console's Wi-Fi adapter stop receiving until a reboot.");
         break;
     case ITEM_PACKET_SIZE:
-        *help = "Video packet size. 1392 means fewer packets a second, which the console's Wi-Fi handles best.";
+        *help = T("Video packet size. 1392 means fewer packets a second, which the console's Wi-Fi handles best.");
         break;
     case ITEM_SLICES:
-        *help = "Pieces the PC cuts each frame into. With more than the console's 6 decoding threads, a thread "
-                "that finishes an easy piece takes the next one, so busy scenes decode faster. 48 is being tested.";
+        *help = T("Pieces the PC cuts each frame into. With more than the console's 6 decoding threads, a thread "
+                "that finishes an easy piece takes the next one, so busy scenes decode faster. 48 is being tested.");
         break;
     case ITEM_CODEC:
-        *help = "MPEG-2 is the best the console does: far lighter for it to decode than H.264, so 1080p at 60 fps "
+        *help = T("MPEG-2 is the best the console does: far lighter for it to decode than H.264, so 1080p at 60 fps "
                 "keeps up with the best picture. The PC must run a recent Sunshine with mpeg2_mode = 2. Any other host "
-                "sends H.264.";
+                "sends H.264.");
         break;
     case ITEM_DECODE:
-        *help = "Test switch. Off: video is received but never decoded, and the picture stays frozen.";
+        *help = T("Test switch. Off: video is received but never decoded, and the picture stays frozen.");
         if (!config->decode)
-            *warning = "Video decoding is off: turn it back on to play.";
+            *warning = T("Video decoding is off: turn it back on to play.");
         break;
     case ITEM_DRAW:
-        *help = "Test switch. Off: video is decoded but never drawn.";
+        *help = T("Test switch. Off: video is decoded but never drawn.");
         if (!config->draw)
-            *warning = "Drawing is off: turn it back on to play.";
+            *warning = T("Drawing is off: turn it back on to play.");
         break;
     case ITEM_LOGGING:
-        *help = "Writes moonlight360.log beside the .xex, for finding problems.";
+        *help = T("Writes moonlight360.log beside the .xex, for finding problems.");
         if (config->logging)
-            *warning = "Logging is on: the menus may stutter now and then.";
+            *warning = T("Logging is on: the menus may stutter now and then.");
         break;
     case ITEM_SOUNDS:
-        *help = "Soft clicks as you move around the menus. They stop while a stream plays.";
+        *help = T("Soft clicks as you move around the menus. They stop while a stream plays.");
         break;
     case ITEM_HUD_CORNER:
-        *help = "Which corner of the screen the stats sit in while streaming.";
+        *help = T("Which corner of the screen the stats sit in while streaming.");
         break;
     case ITEM_HUD_SIZE:
-        *help = "How big the stats are while streaming: smaller covers less of the game.";
+        *help = T("How big the stats are while streaming: smaller covers less of the game.");
         break;
     case ITEM_RUMBLE:
-        *help = "Passes the game's rumble on to the controllers.";
+        *help = T("Passes the game's rumble on to the controllers.");
         if (on_wifi && config->rumble)
-            *warning = "No rumble while the console is on Wi-Fi: passing it on to the controller during a stream "
+            *warning = T("No rumble while the console is on Wi-Fi: passing it on to the controller during a stream "
                        "makes the console's Wi-Fi adapter stop receiving until a reboot. With a network cable it "
-                       "works.";
+                       "works.");
         break;
     case ITEM_SHOW_RECENT:
-        *help = "Shows the apps you streamed lately as covers on the Play tab, for one press to stream them again.";
+        *help = T("Shows the apps you streamed lately as covers on the Play tab, for one press to stream them again.");
         break;
     case ITEM_AIRPLAY: {
         static char text[320];
@@ -1326,7 +1343,7 @@ static void item_help(int item, const char **help, const char **warning)
                  "Mirror an iPhone, iPad or Mac to the TV while this menu is open: on the phone, open Control Center, "
                  "tap Screen Mirroring and choose %s. Back on the controller stops it. The phone needs to be on "
                  "the same network%s%s%s.",
-                 v.name[0] ? v.name : "Moonlight 360", v.address[0] ? " (this console is " : "", v.address,
+                 v.name[0] ? v.name : "Moonlight 360", v.address[0] ? T(" (this console is ") : "", v.address,
                  v.address[0] ? ")" : "");
         *help = text;
         if (v.state == AIRPLAY_FAILED)
@@ -1334,27 +1351,27 @@ static void item_help(int item, const char **help, const char **warning)
         break;
     }
     case ITEM_AIRPLAY_NAME:
-        *help = "What iPhones, iPads and Macs show in their Screen Mirroring list. A opens the keyboard.";
+        *help = T("What iPhones, iPads and Macs show in their Screen Mirroring list. A opens the keyboard.");
         break;
     case ITEM_AIRPLAY_PICTURE:
-        *help = "The screen size phones are offered. 1440 (1440\xC3\x97" "1080): portrait at full height, landscape "
+        *help = T("The screen size phones are offered. 1440 (1440\xC3\x97" "1080): portrait at full height, landscape "
                 "a little narrower so it plays at up to 60 fps. 1920 (1920\xC3\x97" "1080): the sharpest landscape, "
-                "and right for a Mac, but it slows in fast motion. 720 (1280\xC3\x97" "720): the smoothest.";
+                "and right for a Mac, but it slows in fast motion. 720 (1280\xC3\x97" "720): the smoothest.");
         if (airplay_too_heavy(config))
-            *warning = AIRPLAY_HEAVY_NOTICE;
+            *warning = T(AIRPLAY_HEAVY_NOTICE);
         break;
     case ITEM_AIRPLAY_FPS:
-        *help = "The frame rate the phone is asked to send. 30 fps eases the console's decoding.";
+        *help = T("The frame rate the phone is asked to send. 30 fps eases the console's decoding.");
         if (airplay_too_heavy(config))
-            *warning = AIRPLAY_HEAVY_NOTICE;
+            *warning = T(AIRPLAY_HEAVY_NOTICE);
         break;
     case ITEM_AIRPLAY_DELAY:
-        *help = "Holds the phone's sound back so it meets the picture, which the console shows a little late. Raise "
-                "it if voices come before lips move.";
+        *help = T("Holds the phone's sound back so it meets the picture, which the console shows a little late. Raise "
+                "it if voices come before lips move.");
         break;
     case ITEM_AUTO_UPDATE:
-        *help = "Each time Moonlight starts, it looks on GitHub for a newer version and downloads it. It asks before "
-                "restarting into it, and never while a stream runs. Your settings stay.";
+        *help = T("Each time Moonlight starts, it looks on GitHub for a newer version and downloads it. It asks before "
+                "restarting into it, and never while a stream runs. Your settings stay.");
         break;
     case ITEM_UPDATE_CHECK: {
         static char text[200];
@@ -1372,42 +1389,45 @@ static void item_help(int item, const char **help, const char **warning)
         break;
     }
     case ITEM_MENU_COMBO:
-        *help = "What you hold for a second while streaming to open the stream menu. The game also gets the press: "
-                "pick one it doesn't use much.";
+        *help = T("What you hold for a second while streaming to open the stream menu. The game also gets the press: "
+                "pick one it doesn't use much.");
         break;
     case ITEM_WAKE:
-        *help = "Wakes a sleeping PC (Wake-on-LAN) before connecting. Wake-on-LAN must be on in the PC's BIOS and "
-                "network adapter. Learns the PC's address the first time it connects.";
+        *help = T("Wakes a sleeping PC (Wake-on-LAN) before connecting. Wake-on-LAN must be on in the PC's BIOS and "
+                "network adapter. Learns the PC's address the first time it connects.");
         if (config->wake_on_lan && !config->host_mac[0])
-            *warning = "Connect once while the PC is awake, so the console learns its address.";
+            *warning = T("Connect once while the PC is awake, so the console learns its address.");
         break;
     case ITEM_VIDEO_TEST:
-        *help = "Test modes. No drawing: video is decoded but never shown. No decoding: video is received only.";
+        *help = T("Test modes. No drawing: video is decoded but never shown. No decoding: video is received only.");
         if (!config->decode || !config->draw)
-            *warning = "A test mode is on: set it back to Full to play.";
+            *warning = T("A test mode is on: set it back to Full to play.");
         break;
     case ITEM_AUTO_RESUME:
-        *help = "When Moonlight opens, it reconnects to the last app straight away, as Start streaming does.";
+        *help = T("When Moonlight opens, it reconnects to the last app straight away, as Start streaming does.");
         if (config->auto_resume && !config->host[0])
-            *warning = "Set the Host PC first (Play tab).";
+            *warning = T("Set the Host PC first (Play tab).");
         break;
     case ITEM_THEME:
-        *help = "The menus' accent colour: the selection, buttons, switches and the logo.";
+        *help = T("The menus' accent colour: the selection, buttons, switches and the logo.");
         break;
     case ITEM_FORGET:
         *help = config->host[0]
-                    ? "Removes this PC from Moonlight: its address, its address for waking it and the recent apps. "
+                    ? T("Removes this PC from Moonlight: its address, its address for waking it and the recent apps. "
                       "Hold A for a second. Another saved PC, if there is one, takes its place. The PC still lists the "
-                      "console as paired (Sunshine's web UI, Clients), where it can be removed too."
-                    : "No PC is set: Play finds one.";
+                      "console as paired (Sunshine's web UI, Clients), where it can be removed too.")
+                    : T("No PC is set: Play finds one.");
+        break;
+    case ITEM_LANGUAGE:
+        *help = T("The menus' language. Auto follows the console's: French, Spanish, or English for any other.");
         break;
     case ITEM_PLAY_PICTURE:
-        *help = "What Play shows on the right: the app's cover, lighting the page in its colour, or the moon and its "
-                "night sky, with its rare events now and then.";
+        *help = T("What Play shows on the right: the app's cover, lighting the page in its colour, or the moon and its "
+                "night sky, with its rare events now and then.");
         break;
     case ITEM_LOOK:
-        *help = "How the menus are drawn. Fresh: Play, Settings and About, your covers first. Classic: five tabs and "
-                "the night sky. Settings stay the same, and it changes right away.";
+        *help = T("How the menus are drawn. Fresh: Play, Settings and About, your covers first. Classic: five tabs and "
+                "the night sky. Settings stay the same, and it changes right away.");
         break;
     default:
         *help = "";
@@ -1422,15 +1442,15 @@ static void draw_tabs(void)
     enum { GAP = 26 };
     int32_t total = 0;
     for (int t = 0; t < tab_count; t++)
-        total += gfx_text_width(tabs[t].name, 2) + (t ? GAP : 0);
+        total += gfx_text_width(T(tabs[t].name), 2) + (t ? GAP : 0);
     const int32_t cy = THEME_HEADER_Y + 24;
     int32_t x = THEME_RIGHT - 38 - 24 - total;
     gfx_button(x - 24 - 38, cy, 'L');
     gfx_button(THEME_RIGHT - 38, cy, 'R');
     static float line_x = -1.0f, line_w;
     for (int t = 0; t < tab_count; t++) {
-        const int32_t w = gfx_text_width(tabs[t].name, 2);
-        gfx_text(x, cy - 22, 2, t == tab ? THEME_TEXT : THEME_TEXT_3, tabs[t].name);
+        const int32_t w = gfx_text_width(T(tabs[t].name), 2);
+        gfx_text(x, cy - 22, 2, t == tab ? THEME_TEXT : THEME_TEXT_3, T(tabs[t].name));
         if (t == tab) {   /* the underline slides over to the new tab */
             line_x = line_x < 0.0f ? (float)x : approach(line_x, (float)x);
             line_w = line_w <= 0.0f ? (float)w : approach(line_w, (float)w);
@@ -1543,8 +1563,8 @@ static void draw_value(int item, int32_t right, int32_t y, int32_t cy, bool sele
         draw_switch(right, cy, config->low_latency);
         break;
     case ITEM_STATS: {
-        static const char *const names[STATS_MODES] = { "Off", "Compact", "Detailed" };
-        draw_choice(right, y, names[config->stats_mode], selected, text);
+        static const char *const names[STATS_MODES] = { N_("Off"), N_("Compact"), N_("Detailed") };
+        draw_choice(right, y, T(names[config->stats_mode]), selected, text);
         break;
     }
     case ITEM_DECODE:
@@ -1581,7 +1601,7 @@ static void draw_value(int item, int32_t right, int32_t y, int32_t cy, bool sele
         draw_choice(right, y, airplay_picture_name(config), selected, text);
         break;
     case ITEM_AIRPLAY_FPS:
-        draw_choice(right, y, config->airplay_fps == 30 ? "30 fps" : "60 fps", selected, text);
+        draw_choice(right, y, config->airplay_fps == 30 ? T("30 fps") : T("60 fps"), selected, text);
         break;
     case ITEM_AIRPLAY_DELAY: {
         char ms[16];
@@ -1599,32 +1619,35 @@ static void draw_value(int item, int32_t right, int32_t y, int32_t cy, bool sele
         draw_switch(right, cy, config->wake_on_lan);
         break;
     case ITEM_HUD_CORNER: {
-        static const char *const corners[HUD_CORNERS] = { "Top left", "Top right", "Bottom left", "Bottom right" };
-        draw_choice(right, y, corners[config->hud_corner], selected, text);
+        static const char *const corners[HUD_CORNERS] = { N_("Top left"), N_("Top right"), N_("Bottom left"), N_("Bottom right") };
+        draw_choice(right, y, T(corners[config->hud_corner]), selected, text);
         break;
     }
     case ITEM_HUD_SIZE: {
-        static const char *const sizes[HUD_SIZES] = { "Small", "Medium", "Large" };
-        draw_choice(right, y, sizes[config->hud_size], selected, text);
+        static const char *const sizes[HUD_SIZES] = { N_("Small"), N_("Medium"), N_("Large") };
+        draw_choice(right, y, T(sizes[config->hud_size]), selected, text);
         break;
     }
     case ITEM_VIDEO_TEST: {
-        static const char *const modes[3] = { "Full", "No drawing", "No decoding" };
+        static const char *const modes[3] = { N_("Full"), N_("No drawing"), N_("No decoding") };
         const int now = !config->decode ? 2 : !config->draw ? 1 : 0;
-        draw_choice(right, y, modes[now], selected, now ? THEME_WARN : text);
+        draw_choice(right, y, T(modes[now]), selected, now ? THEME_WARN : text);
         break;
     }
     case ITEM_THEME: {   /* the name and a dot of its colour; the cards under the row show them all */
-        const int32_t left = draw_choice(right, y, theme->name, selected, text);
+        const int32_t left = draw_choice(right, y, T(theme->name), selected, text);
         if (!selected)   /* selected, the dots under the row show it */
             gfx_circle((float)left - 14.0f, (float)cy, 8.0f, THEME_ACCENT);
         break;
     }
     case ITEM_AUDIO_ON_HOST:
-        draw_choice(right, y, config->audio_on_host ? "PC" : "Xbox", selected, text);
+        draw_choice(right, y, config->audio_on_host ? T("PC") : T("Xbox"), selected, text);
         break;
     case ITEM_LOOK:
-        draw_choice(right, y, config->look == LOOK_CLASSIC ? "Classic" : "Fresh", selected, text);
+        draw_choice(right, y, config->look == LOOK_CLASSIC ? T("Classic") : T("Fresh"), selected, text);
+        break;
+    case ITEM_LANGUAGE:
+        draw_choice(right, y, language_name(), selected, text);
         break;
     case ITEM_AUDIO_PACKETS:
         /* 10 and 5 carry their warning in the value itself, selected or not. */
@@ -1641,7 +1664,7 @@ static void draw_value(int item, int32_t right, int32_t y, int32_t cy, bool sele
         draw_choice(right, y, value, selected, text);
         break;
     case ITEM_CODEC:
-        draw_choice(right, y, config->codec == CODEC_MPEG2 ? "MPEG-2 \xC2\xB7 best quality" : "H.264", selected,
+        draw_choice(right, y, config->codec == CODEC_MPEG2 ? T("MPEG-2 \xC2\xB7 best quality") : "H.264", selected,
                     config->codec == CODEC_MPEG2 ? THEME_GOOD : text);
         break;
     default:
@@ -1652,42 +1675,43 @@ static void draw_value(int item, int32_t right, int32_t y, int32_t cy, bool sele
 static const char *item_label(int item)
 {
     switch (item) {
-    case ITEM_RESOLUTION: return "Resolution";
-    case ITEM_FPS: return "Frame rate";
-    case ITEM_BITRATE: return "Bitrate";
-    case ITEM_FAST_DECODE: return "Skip deblocking";
-    case ITEM_LOW_LATENCY: return "Low-latency display";
-    case ITEM_STATS: return "Stats";
-    case ITEM_AUDIO_ON_HOST: return "Sound plays on";
-    case ITEM_AUDIO_PACKETS: return "Audio packets";
-    case ITEM_PACKET_SIZE: return "Video packet size";
-    case ITEM_SLICES: return "Slices per frame";
-    case ITEM_CODEC: return "Video codec";
-    case ITEM_DECODE: return "Decode video";
-    case ITEM_DRAW: return "Draw video";
-    case ITEM_LOGGING: return "Logging";
-    case ITEM_SOUNDS: return "Menu sounds";
-    case ITEM_AUTO_RESUME: return "Reconnect on start";
-    case ITEM_HUD_CORNER: return "Stats position";
-    case ITEM_HUD_SIZE: return "Stats size";
-    case ITEM_RUMBLE: return "Rumble";
-    case ITEM_SHOW_RECENT: return "Recent apps";
-    case ITEM_AIRPLAY: return "AirPlay";
-    case ITEM_AIRPLAY_NAME: return "Name";
-    case ITEM_AIRPLAY_PICTURE: return "Resolution";
-    case ITEM_AIRPLAY_FPS: return "Frame rate";
-    case ITEM_AIRPLAY_DELAY: return "Sound delay";
-    case ITEM_MENU_COMBO: return "Stream menu";
-    case ITEM_WAKE: return "Wake the PC";
-    case ITEM_VIDEO_TEST: return "Video test";
-    case ITEM_THEME: return "Theme";
-    case ITEM_LOOK: return "Look";
-    case ITEM_PLAY_PICTURE: return "Play picture";
-    case ITEM_FORGET: return "Forget this PC";
-    case ITEM_AUTO_UPDATE: return "Automatic updates";
-    case ITEM_UPDATE_CHECK: return "Check for updates";
-    case ITEM_APP: return "App";
-    case ITEM_HOST: return "Host PC";
+    case ITEM_RESOLUTION: return T("Resolution");
+    case ITEM_FPS: return T("Frame rate");
+    case ITEM_BITRATE: return T("Bitrate");
+    case ITEM_FAST_DECODE: return T("Skip deblocking");
+    case ITEM_LOW_LATENCY: return T("Low-latency display");
+    case ITEM_STATS: return T("Stats");
+    case ITEM_AUDIO_ON_HOST: return T("Sound plays on");
+    case ITEM_AUDIO_PACKETS: return T("Audio packets");
+    case ITEM_PACKET_SIZE: return T("Video packet size");
+    case ITEM_SLICES: return T("Slices per frame");
+    case ITEM_CODEC: return T("Video codec");
+    case ITEM_DECODE: return T("Decode video");
+    case ITEM_DRAW: return T("Draw video");
+    case ITEM_LOGGING: return T("Logging");
+    case ITEM_SOUNDS: return T("Menu sounds");
+    case ITEM_AUTO_RESUME: return T("Reconnect on start");
+    case ITEM_HUD_CORNER: return T("Stats position");
+    case ITEM_HUD_SIZE: return T("Stats size");
+    case ITEM_RUMBLE: return T("Rumble");
+    case ITEM_SHOW_RECENT: return T("Recent apps");
+    case ITEM_AIRPLAY: return T("AirPlay");
+    case ITEM_AIRPLAY_NAME: return T("Name");
+    case ITEM_AIRPLAY_PICTURE: return T("Resolution");
+    case ITEM_AIRPLAY_FPS: return T("Frame rate");
+    case ITEM_AIRPLAY_DELAY: return T("Sound delay");
+    case ITEM_MENU_COMBO: return T("Stream menu");
+    case ITEM_WAKE: return T("Wake the PC");
+    case ITEM_VIDEO_TEST: return T("Video test");
+    case ITEM_THEME: return T("Theme");
+    case ITEM_LOOK: return T("Look");
+    case ITEM_PLAY_PICTURE: return T("Play picture");
+    case ITEM_LANGUAGE: return T("Language");
+    case ITEM_FORGET: return T("Forget this PC");
+    case ITEM_AUTO_UPDATE: return T("Automatic updates");
+    case ITEM_UPDATE_CHECK: return T("Check for updates");
+    case ITEM_APP: return T("App");
+    case ITEM_HOST: return T("Host PC");
     default: return "";
     }
 }
@@ -1730,6 +1754,7 @@ static Icon item_icon(int item)
     case ITEM_THEME: return ICON_THEME;
     case ITEM_LOOK: return ICON_THEME;
     case ITEM_PLAY_PICTURE: return ICON_THEME;
+    case ITEM_LANGUAGE: return ICON_KEYBOARD;
     default: return ICONS;   /* none */
     }
 }
@@ -1758,34 +1783,42 @@ static int32_t tip_height(int item, char *help_out, size_t help_size, char *warn
 }
 
 /* The About tab, under its one row: what this is, who made what it's built on, and the fonts' licences. */
+/* "version 0.5.1 · build ...", in the language in use. */
+static const char *about_version(void)
+{
+    static char text[96];
+    snprintf(text, sizeof text, T("version %s  \xC2\xB7  build %s"), APP_VERSION, __DATE__ " " __TIME__);
+    return text;
+}
+
 static void draw_about(int32_t y)
 {
     const int32_t x = CONTENT_X + 16;
-    gfx_text(x, y, 2, THEME_TEXT, "Moonlight 360");
-    gfx_text(x + gfx_text_width("Moonlight 360", 2) + 16, y + 14, 1, THEME_TEXT_3,
-             "version " APP_VERSION "  \xC2\xB7  build " __DATE__ " " __TIME__);
+    gfx_text(x, y, 2, THEME_TEXT, T("Moonlight 360"));
+    gfx_text(x + gfx_text_width(T("Moonlight 360"), 2) + 16, y + 14, 1, THEME_TEXT_3,
+             about_version());
     y += 48;
     gfx_text(x, y, 1, THEME_TEXT_2,
-             "Streams games from a PC running Sunshine, Apollo or Vibeshine to an Xbox 360 (RGH, Aurora).");
+             T("Streams games from a PC running Sunshine, Apollo or Vibeshine to an Xbox 360 (RGH, Aurora)."));
     y += 44;
 
     /* Who made it: a card each, a round picture (about_images.h), the name and the part they played. */
-    gfx_text(x, y, 1, THEME_ACCENT_TEXT, "MADE BY");
+    gfx_text(x, y, 1, THEME_ACCENT_TEXT, T("MADE BY"));
     y += 30;
     static GfxImage *pictures[2];
     static const uint8_t *const pixels[2] = { about_creator, about_claude };
-    static const char *const people[2][2] = { { "everythings-gonna-be-alright", "Creator" },
-                                             { "Claude", "Co-creator, by Anthropic: code and design" } };
+    static const char *const people[2][2] = { { "everythings-gonna-be-alright", N_("Creator") },
+                                             { "Claude", N_("Co-creator, by Anthropic: code and design") } };
     for (int i = 0, cx = x; i < 2; i++) {
         if (!pictures[i])
             pictures[i] = gfx_image_create(pixels[i], ABOUT_AVATAR, ABOUT_AVATAR);
-        const int32_t w = 76 + (gfx_text_width(people[i][0], 1) > gfx_text_width(people[i][1], 1)
+        const int32_t w = 76 + (gfx_text_width(people[i][0], 1) > gfx_text_width(T(people[i][1]), 1)
                                     ? gfx_text_width(people[i][0], 1)
-                                    : gfx_text_width(people[i][1], 1));
+                                    : gfx_text_width(T(people[i][1]), 1));
         gfx_rect((float)cx, (float)y, (float)w + 18.0f, 68.0f, 14.0f, THEME_SURFACE);
         gfx_image(pictures[i], (float)cx + 10.0f, (float)y + 10.0f, ABOUT_AVATAR, ABOUT_AVATAR, 0xFFFFFFFF);
         gfx_text(cx + 72, y + 12, 1, THEME_TEXT, people[i][0]);
-        gfx_text(cx + 72, y + 34, 1, THEME_TEXT_3, people[i][1]);
+        gfx_text(cx + 72, y + 34, 1, THEME_TEXT_3, T(people[i][1]));
         cx += w + 34;
     }
     y += 68 + 26;
@@ -1806,9 +1839,9 @@ static void draw_about(int32_t y)
     }
     y += 18;
     gfx_text(x, y, 1, THEME_TEXT_3,
-             config->logging ? "Logging is on: Y shows the log."
-             : fresh()       ? "Logging is off (Settings, Advanced)."
-                             : "Logging is off (Other tab).");
+             config->logging ? T("Logging is on: Y shows the log.")
+             : fresh()       ? T("Logging is off (Settings, Advanced).")
+                             : T("Logging is off (Other tab)."));
 }
 
 /* The About tab's log view: the newest lines, oldest at the top, errors red and warnings yellow. */
@@ -1816,9 +1849,9 @@ static void draw_log(void)
 {
     enum { LINE_H = 21, LINES = 20 };
     const int32_t x = CONTENT_X + 16;
-    gfx_text(x, CONTENT_Y - 4, 2, THEME_TEXT, "Log");
-    gfx_text(x + gfx_text_width("Log", 2) + 16, CONTENT_Y + 10, 1, THEME_TEXT_3,
-             "moonlight360.log, the newest lines at the bottom");
+    gfx_text(x, CONTENT_Y - 4, 2, THEME_TEXT, T("Log"));
+    gfx_text(x + gfx_text_width(T("Log"), 2) + 16, CONTENT_Y + 10, 1, THEME_TEXT_3,
+             T("moonlight360.log, the newest lines at the bottom"));
     const float top = CONTENT_Y + 44.0f, h = (float)(LINES * LINE_H + 20);
     gfx_rect(CONTENT_X, top, CONTENT_RIGHT - CONTENT_X, h, 12.0f, THEME_SURFACE);
     static char text[8192];
@@ -1837,7 +1870,7 @@ static void draw_log(void)
     if (n < LINES && end)
         starts[n++] = text;
     if (!n) {
-        gfx_text(x + 4, (int32_t)top + 14, 1, THEME_TEXT_3, "Nothing logged yet.");
+        gfx_text(x + 4, (int32_t)top + 14, 1, THEME_TEXT_3, T("Nothing logged yet."));
         return;
     }
     for (int k = 0; k < n; k++) {   /* starts runs newest first */
@@ -1861,9 +1894,9 @@ static const char *section_before(int t, int i)
     if (tabs != classic_tabs)
         return NULL;
     if (t == TAB_VIDEO)   /* Resolution, Frame rate, Bitrate, Codec | Low-latency, Skip deblocking | Stats, position, size */
-        return i == 0 ? "QUALITY" : i == 4 ? "PERFORMANCE" : i == 6 ? "STATS" : NULL;
+        return i == 0 ? T("QUALITY") : i == 4 ? T("PERFORMANCE") : i == 6 ? T("STATS") : NULL;
     if (t == TAB_OTHER)
-        return i == 0 ? "GENERAL" : i == 3 ? "SOUND" : i == 6 ? "APPEARANCE" : i == 8 ? "DEBUG" : NULL;
+        return i == 0 ? T("GENERAL") : i == 3 ? T("SOUND") : i == 6 ? T("APPEARANCE") : i == 9 ? T("DEBUG") : NULL;
     return NULL;
 }
 
@@ -2037,7 +2070,7 @@ static void draw_play_covers(void)
     const float cx = 960.0f;
     const float row_w = CONFIG_RECENT * TILE_W + (CONFIG_RECENT - 1) * TILE_GAP;
     const float left = cx - row_w / 2.0f, ty = 462.0f;
-    gfx_text((int32_t)left, (int32_t)ty - 28, 1, THEME_ACCENT_TEXT, "RECENT");
+    gfx_text((int32_t)left, (int32_t)ty - 28, 1, THEME_ACCENT_TEXT, T("RECENT"));
 
     /* The ring: where the focused tile is, sliding there; it fades in and out as the row gains and loses focus. */
     static float ring_x = -1.0f, ring_alpha;
@@ -2090,7 +2123,7 @@ static void draw_play_tab(void)
     draw_play_covers();
 
     if (config->host[0]) {
-        gfx_text(x, y, 1, THEME_ACCENT_TEXT, "READY TO STREAM");
+        gfx_text(x, y, 1, THEME_ACCENT_TEXT, T("READY TO STREAM"));
         y += 30;
         gfx_fit_width(line, sizeof line, config->app, 3, 700);   /* up to the moon's halo */
         gfx_text(x, y, 3, THEME_TEXT, line);
@@ -2100,11 +2133,11 @@ static void draw_play_tab(void)
                  r >= 0 ? resolutions[r].name : "custom", config->fps, config->bitrate_kbps / 1000);
         gfx_text(x, y, 1, THEME_TEXT_2, line);
     } else {
-        gfx_text(x, y, 1, THEME_ACCENT_TEXT, "WELCOME");
+        gfx_text(x, y, 1, THEME_ACCENT_TEXT, T("WELCOME"));
         y += 30;
-        gfx_text(x, y, 3, THEME_TEXT, "Set up your PC");
+        gfx_text(x, y, 3, THEME_TEXT, T("Set up your PC"));
         y += 72;
-        gfx_text(x, y, 1, THEME_TEXT_2, "Moonlight streams games from a PC running Sunshine or Apollo.");
+        gfx_text(x, y, 1, THEME_TEXT_2, T("Moonlight streams games from a PC running Sunshine or Apollo."));
     }
     y += 48;
 
@@ -2134,9 +2167,11 @@ static void draw_play_tab(void)
         gfx_rect(bx + 1.0f, by + 1.0f, bw - 2.0f, bh - 2.0f, bh / 2 - 1.0f, THEME_BG);
     }
     /* After a failure, the same button tries again. */
-    const char *label = !config->host[0]                           ? "Find your PC"
-                        : message[0] && message_is_error(message) ? "\xE2\x86\xBB  Try again"
-                                                                  : ARROW_RIGHT "  Start streaming";
+    char start[96];
+    snprintf(start, sizeof start, ARROW_RIGHT "  %s", T("Start streaming"));
+    const char *label = !config->host[0]                           ? T("Find your PC")
+                        : message[0] && message_is_error(message) ? T("\xE2\x86\xBB  Try again")
+                                                                  : start;
     const uint32_t ink = on ? THEME_ON_ACCENT : THEME_TEXT_2;
     if (launch >= 0.0f && label[0] == ARROW_RIGHT[0]) {
         /* The arrow apart from its words: off to the right, fading, over the first half; back in from the left. */
@@ -2183,7 +2218,7 @@ static void draw_play_tab(void)
         const int32_t ty = y + (ROW_H - 40) / 2;
         draw_item_icon(rows[i], y + ROW_H / 2, sel);
         gfx_text(LABEL_X, ty, 2, sel ? THEME_TEXT : THEME_TEXT_2, item_label(rows[i]));
-        const char *value = rows[i] == ITEM_APP ? config->app : config->host[0] ? config->host : "Not set";
+        const char *value = rows[i] == ITEM_APP ? config->app : config->host[0] ? config->host : T("Not set");
         const int32_t right = CONTENT_X + (int32_t)rw - 24;
         /* As wide as fits between the label and the chevron. */
         gfx_fit_width(line, sizeof line, value, 2,
@@ -2199,10 +2234,11 @@ static void draw_play_tab(void)
         const bool error = message_is_error(message);
         const char *title, *advice;
         friendly_error(message, &title, &advice);
-        char wrapped[640], raw[700], one_line[640];
+        char wrapped[640], raw[700], one_line[640], shown[640];
+        lang_text(message, shown, sizeof shown);   /* written in English (it is matched above), shown translated */
         /* The original message as one paragraph (its line breaks as spaces). */
         size_t k = 0;
-        for (const char *c = message; *c && k + 1 < sizeof one_line; c++)
+        for (const char *c = shown; *c && k + 1 < sizeof one_line; c++)
             one_line[k++] = *c == '\n' ? ' ' : *c;
         one_line[k] = 0;
         /* Left of the Recent row when it's there (an error hides it: recent_count), else the full width; all of
@@ -2226,7 +2262,7 @@ static void draw_play_tab(void)
             }
             lines = 1 + advice_lines + raw_lines;
         } else {
-            lines = gfx_wrap(wrapped, sizeof wrapped, message, chars);
+            lines = gfx_wrap(wrapped, sizeof wrapped, shown, chars);
             if (lines > MAX_LINES) {
                 char *cut = wrapped;
                 for (int i = 0; i < MAX_LINES && cut; i++)
@@ -2261,17 +2297,17 @@ static void draw_finder(void)
 {
     char line[96];
     const int32_t x = CONTENT_X + 16;
-    const char *title = config->host[0] ? "Your PCs" : "Find your PC";
+    const char *title = config->host[0] ? T("Your PCs") : T("Find your PC");
     gfx_text(x, CONTENT_Y, 2, THEME_TEXT, title);
     gfx_text(x + gfx_text_width(title, 2) + 20, CONTENT_Y + 14, 1, THEME_TEXT_3,
-             "Saved, and running Sunshine or Apollo on your network");
+             T("Saved, and running Sunshine or Apollo on your network"));
     int tried, total;
     discover_progress(&tried, &total);
     const bool running = discover_running();
     static FinderRow list[FINDER_ROWS];
     const int n = finder_rows(list);
     if (running) {
-        snprintf(line, sizeof line, "Searching\xE2\x80\xA6 %d%%", tried * 100 / (total ? total : 1));
+        snprintf(line, sizeof line, T("Searching\xE2\x80\xA6 %d%%"), tried * 100 / (total ? total : 1));
         gfx_spinner(CONTENT_RIGHT - 34.0f - gfx_text_width(line, 1), CONTENT_Y + 24.0f, 9.0f, THEME_ACCENT);
     } else {
         int found = 0;
@@ -2292,14 +2328,14 @@ static void draw_finder(void)
         icon_draw(typing ? ICON_KEYBOARD : ICON_HOST, CONTENT_X + 22, (float)(cy - ICON_SIZE / 2),
                   on ? THEME_ACCENT : THEME_TEXT_3);
         if (typing) {
-            gfx_text(LABEL_X, ty, 2, on ? THEME_TEXT : THEME_TEXT_2, "Type an address");
+            gfx_text(LABEL_X, ty, 2, on ? THEME_TEXT : THEME_TEXT_2, T("Type an address"));
             continue;
         }
         const FinderRow *r = &list[i];
         gfx_fit(line, sizeof line, r->name[0] ? r->name : r->address, 30);
         gfx_text(LABEL_X, ty, 2, on ? THEME_TEXT : THEME_TEXT_2, line);
         /* On the right: in use, saved and on (it answered), or saved and not heard from; then its address. */
-        const char *state = r->current ? "In use" : r->saved && r->found ? "Saved, on" : r->saved ? "Saved" : "";
+        const char *state = r->current ? T("In use") : r->saved && r->found ? T("Saved, on") : r->saved ? T("Saved") : "";
         const uint32_t ink = r->current || (r->saved && r->found) ? THEME_GOOD : THEME_TEXT_3;
         int32_t right = CONTENT_RIGHT - 24;
         if (r->name[0]) {
@@ -2311,8 +2347,8 @@ static void draw_finder(void)
     }
     if (!running && n == 0)   /* nothing saved, and nothing answered */
         gfx_text(x, (int32_t)(top + ROW_H) + 24, 1, THEME_TEXT_3,
-                 "No PC answered. Is Sunshine running on the PC, on the same network as the console? "
-                 "Y searches again.");
+                 T("No PC answered. Is Sunshine running on the PC, on the same network as the console? "
+                 "Y searches again."));
 }
 
 /* An app's tile: its cover, or its initial while there's none; dim unless selected; "Running" on it if it is. */
@@ -2334,11 +2370,11 @@ static void draw_cover(int i, float x, float y, float w, float h, bool on, float
                         a | ((on ? THEME_ACCENT_TEXT : THEME_TEXT_3) & 0x00FFFFFF), initial);
     }
     if (running) {
-        const int32_t tw = gfx_text_width("Running", 1);
+        const int32_t tw = gfx_text_width(T("Running"), 1);
         const float bw = (float)tw + 30.0f, bx = x + w - bw - 8.0f, by = y + 8.0f;
         gfx_rect(bx, by, bw, 26.0f, 13.0f, a | 0x0C0C0E);
         gfx_circle(bx + 13.0f, by + 13.0f, 4.0f, a | (THEME_GOOD & 0x00FFFFFF));
-        gfx_text((int32_t)bx + 22, (int32_t)by + 3, 1, a | (THEME_GOOD & 0x00FFFFFF), "Running");
+        gfx_text((int32_t)bx + 22, (int32_t)by + 3, 1, a | (THEME_GOOD & 0x00FFFFFF), T("Running"));
     }
 }
 
@@ -2346,15 +2382,15 @@ static void draw_picker(void)
 {
     char line[128];
     const int32_t x = CONTENT_X + 16;
-    gfx_text(x, CONTENT_Y, 2, THEME_TEXT, "Choose an app");
+    gfx_text(x, CONTENT_Y, 2, THEME_TEXT, T("Choose an app"));
     snprintf(line, sizeof line, "on %s", config->host);
-    gfx_text(x + gfx_text_width("Choose an app", 2) + 20, CONTENT_Y + 14, 1, THEME_TEXT_3, line);
+    gfx_text(x + gfx_text_width(T("Choose an app"), 2) + 20, CONTENT_Y + 14, 1, THEME_TEXT_3, line);
     AppsState st = apps_state();
     int n = apps_count();
     const float cx = (CONTENT_X + CONTENT_RIGHT) / 2.0f;
     if (st == APPS_LOADING || st == APPS_IDLE) {
         gfx_spinner(cx, 340.0f, 22.0f, THEME_ACCENT);
-        gfx_text_center((int32_t)cx, 390, 1, THEME_TEXT_2, "Getting the app list from the PC\xE2\x80\xA6");
+        gfx_text_center((int32_t)cx, 390, 1, THEME_TEXT_2, T("Getting the app list from the PC\xE2\x80\xA6"));
         return;
     }
     if (st == APPS_FAILED) {
@@ -2424,7 +2460,7 @@ static void draw_picker(void)
     const int32_t ny = (int32_t)(top + COVER_H) + 34;
     gfx_text((int32_t)left, ny, 2, THEME_TEXT, line);
     gfx_text((int32_t)left, ny + 46, 1, running ? THEME_GOOD : THEME_TEXT_3,
-             running ? "Running on the PC: A picks it, and Connect resumes it." : "A picks it for Connect.");
+             running ? T("Running on the PC: A picks it, and Connect resumes it.") : T("A picks it for Connect."));
 }
 
 static void draw_menu(uint32_t width, uint32_t height);
@@ -2449,7 +2485,7 @@ static void draw_menu(uint32_t width, uint32_t height)
         ui_draw_header();
         ui_draw_temperatures(&perf);
         draw_finder();
-        static const char *const labels[] = { "Choose", "Back", "Type an address", "Search again" };
+        static const char *const labels[] = { N_("Choose"), N_("Back"), N_("Type an address"), N_("Search again") };
         ui_draw_hints("ABXY", labels);
         return;
     }
@@ -2457,7 +2493,7 @@ static void draw_menu(uint32_t width, uint32_t height)
         ui_draw_header();
         ui_draw_temperatures(&perf);
         draw_picker();
-        static const char *const labels[] = { "Choose", "Back", "Type a name", "Refresh" };
+        static const char *const labels[] = { N_("Choose"), N_("Back"), N_("Type a name"), N_("Refresh") };
         ui_draw_hints("ABXY", labels);
         return;
     }
@@ -2499,23 +2535,23 @@ static void draw_menu(uint32_t width, uint32_t height)
     }
     const int item = selected_item();
     if (tab == TAB_PLAY && item == ITEM_APP) {
-        static const char *const labels[] = { "Choose", "Type a name", NULL, "Settings", "Exit" };
+        static const char *const labels[] = { N_("Choose"), N_("Type a name"), NULL, N_("Settings"), N_("Exit") };
         ui_draw_hints("AXLRK", labels);
     } else if (tab == TAB_PLAY && recent_focus) {
-        static const char *const labels[] = { "Stream it", "Choose", "Remove", "Back" };
+        static const char *const labels[] = { N_("Stream it"), N_("Choose"), N_("Remove"), N_("Back") };
         ui_draw_hints("AYXB", labels);
     } else if (tab == TAB_PLAY) {
-        static const char *const labels[] = { "Select", NULL, "Settings", "Exit" };
+        static const char *const labels[] = { N_("Select"), NULL, N_("Settings"), N_("Exit") };
         ui_draw_hints("ALRK", labels);
     } else if (tabs[tab].count == 0 && config->logging) {
-        const char *const labels[] = { "Back", about_log ? "Credits" : "Show log", NULL, "Tabs" };
+        const char *const labels[] = { N_("Back"), about_log ? N_("Credits") : N_("Show log"), NULL, N_("Tabs") };
         ui_draw_hints("BYLR", labels);
     } else if (tabs[tab].count == 0) {
-        static const char *const labels[] = { "Back", NULL, "Tabs" };
+        static const char *const labels[] = { N_("Back"), NULL, N_("Tabs") };
         ui_draw_hints("BLR", labels);
     } else {
-        const char *const labels[] = { is_toggle(item) ? "Toggle" : "Change", "Back",
-                                       show_details ? "Hide details" : "Details", NULL, "Tabs" };
+        const char *const labels[] = { is_toggle(item) ? N_("Toggle") : N_("Change"), N_("Back"),
+                                       show_details ? N_("Hide details") : N_("Details"), NULL, N_("Tabs") };
         ui_draw_hints(is_toggle(item) ? "ABYLR" : "DBYLR", labels);
     }
 }

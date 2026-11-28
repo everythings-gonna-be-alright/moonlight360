@@ -31,6 +31,9 @@ build() {   # output, sources and flags
 build test_rumble tests/test_rumble.c app/src/stream/rumble.c && check "rumble" build/tests/test_rumble
 build test_release tests/test_release.c app/src/core/release.c && check "release (the updater's reading of GitHub)" build/tests/test_release
 build test_config -I$STUBS tests/test_config.c app/src/core/config.c && check "config (moonlight.ini)" build/tests/test_config
+# The translations: every text the code marks has all three, each keeps its printf conversions (dev/lang/gen.py).
+check "translations (app/lang/strings.json)" python3 dev/lang/gen.py --check
+build test_lang tests/test_lang.c app/src/core/lang.c && check "language (the lookup)" build/tests/test_lang
 # The updater over HTTPS, against tests/update_server.py on this machine in GitHub's place: needs libcurl (with
 # OpenSSL), openssl and python3. Built with -DUPDATE_TESTING, which the console's build never has.
 CURL_CONFIG=${CURL_CONFIG:-$(command -v curl-config || true)}
@@ -54,7 +57,7 @@ else
 fi
 # The menus, on the menu preview's stand-ins for the console.
 if build test_menu -w -I$STUBS -Ithird_party/stb tests/test_menu.c app/src/ui/gfx.c app/src/ui/image.c \
-    app/src/ui/theme.c app/src/ui/menu.c app/src/ui/icons.c app/src/ui/moon.c app/src/ui/ui.c app/src/ui/overlay.c app/src/core/config.c -lz -lm; then
+    app/src/ui/theme.c app/src/ui/menu.c app/src/ui/icons.c app/src/ui/moon.c app/src/ui/ui.c app/src/ui/overlay.c app/src/core/config.c app/src/core/lang.c -lz -lm; then
     for scenario in all_apps whats_new_turn_on whats_new_not_now whats_new_choose_not_now offer_only_once seen_already \
         update_ready_restart update_ready_later notices_off switch_pc exit; do
         check "menu: $scenario" build/tests/test_menu $scenario
