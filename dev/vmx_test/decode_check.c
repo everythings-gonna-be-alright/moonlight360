@@ -16,7 +16,7 @@ extern unsigned ff_xenon_frame_prof_ticks[8];
 /* libavcodec/xenon_mpeg.h */
 enum { XMPROF_PARSE, XMPROF_MC, XMPROF_IDCT, XMPROF_TOTAL, XMPROF_MID, XMPROF_MBS, XMPROF_SKIPPED, XMPROF_INTRA,
        XMPROF_NO_RESIDUAL, XMPROF_ZERO_MV, XMPROF_HPEL, XMPROF_BLOCKS = XMPROF_HPEL + 4, XMPROF_BLOCK_KIND,
-       XMPROF_N = 32 };
+       XMPROF_COEF_INTER = XMPROF_BLOCK_KIND + 6, XMPROF_COEF_INTRA, XMPROF_CLEAR, XMPROF_N = 32 };
 extern uint64_t ff_xenon_mpeg_prof[128][XMPROF_N];
 
 int main(int argc, char **argv)

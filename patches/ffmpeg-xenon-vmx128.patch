@@ -1087,7 +1087,7 @@ index c164a28..7595ed8 100644
 +}
 +#endif /* ARCH_PPC && HAVE_ALTIVEC && HAVE_BIGENDIAN */
 diff --git a/libavcodec/h264_mb.c b/libavcodec/h264_mb.c
-index 2db0670..a46b311 100644
+index 2db0670..3a6ec27 100644
 --- a/libavcodec/h264_mb.c
 +++ b/libavcodec/h264_mb.c
 @@ -194,10 +194,8 @@ static void await_references(const H264Context *h, H264SliceContext *sl)
@@ -1359,7 +1359,7 @@ index 2db0670..a46b311 100644
  #include "h264_mb_template.c"
  
  #undef  BITS
-@@ -797,7 +949,107 @@ static av_always_inline void hl_decode_mb_idct_luma(const H264Context *h, H264Sl
+@@ -797,7 +949,112 @@ static av_always_inline void hl_decode_mb_idct_luma(const H264Context *h, H264Sl
  #define SIMPLE 0
  #include "h264_mb_template.c"
  
@@ -1432,8 +1432,13 @@ index 2db0670..a46b311 100644
 + * without and with: 7.6 and 5.5 at 5.6 Mbit/s (30 fps clips: the bits a frame of twice that at 60), 10.1 and 7.2
 + * at 13.4, 15.1 and 10.0 at 25.9. A block's transform alone, in the cache: 2,500 to 5,000 cycles in C, 1,100 to
 + * 1,700 in vector floats, about 420 by the shortcut. */
++/* MPEG-2, 2026-11-29 (decbench "tune mpeg2 reader / coefs / residual", runs 366 to 371, 1080p, 6 threads): the bit
++ * reader's position in a register for a macroblock (0x20000000), an inter block's coefficients by a table
++ * (0x40000000, mpeg12dec.c), blocks cleared by vector stores (16, ppc/blockdsp.c) and the transform with one
++ * multiply where the inputs allow (0x80000, ppc/mpeg_xenon_vmx.h). ms a frame before and with all four: 6.88 and
++ * 6.50 at 13.4 Mbit/s, 9.67 and 8.93 at 25.9; nothing at 5.6. */
 +int ff_xenon_tune = 8 | 32 | 64 | 128 | 768 | 1024 | 2048 | 4096 | 0x400000 | 0x2000000 | 0x4000000 |
-+                    0x8000000 | 0x10000000;
++                    0x8000000 | 0x10000000 | 0x20000000 | 0x40000000 | 16 | 0x80000;
 +uint64_t ff_xenon_prof_slice[64][XPROF_SLICE_N] __attribute__((aligned(128)));
 +uint64_t ff_xenon_prof_main[XPROF_MAIN_N];
 +uint64_t ff_xenon_prof_execute_start;
@@ -2135,10 +2140,10 @@ index ccd7583..f074749 100644
  
  /**
 diff --git a/libavcodec/mpeg12dec.c b/libavcodec/mpeg12dec.c
-index 4f78461..e572b9c 100644
+index 4f78461..9e30e8d 100644
 --- a/libavcodec/mpeg12dec.c
 +++ b/libavcodec/mpeg12dec.c
-@@ -53,6 +53,7 @@
+@@ -53,12 +53,14 @@
  #include "mpeg12data.h"
  #include "mpeg12dec.h"
  #include "mpegutils.h"
@@ -2146,7 +2151,765 @@ index 4f78461..e572b9c 100644
  #include "mpegvideo.h"
  #include "mpegvideodata.h"
  #include "mpegvideodec.h"
-@@ -1387,8 +1388,23 @@ static int mpeg_field_start(Mpeg1Context *s1, const uint8_t *buf, int buf_size)
+ #include "profiles.h"
+ #include "startcode.h"
+ #include "thread.h"
++#include "libavutil/thread.h"
+ 
+ #define A53_MAX_CC_COUNT 2000
+ 
+@@ -94,22 +96,22 @@ typedef struct Mpeg1Context {
+ } Mpeg1Context;
+ 
+ /* as H.263, but only 17 codes */
+-static int mpeg_decode_motion(MpegEncContext *s, int fcode, int pred)
++static av_always_inline int mpeg_decode_motion(GetBitContext *gb, int fcode, int pred)
+ {
+     int code, sign, val, shift;
+ 
+-    code = get_vlc2(&s->gb, ff_mv_vlc, MV_VLC_BITS, 2);
++    code = get_vlc2(gb, ff_mv_vlc, MV_VLC_BITS, 2);
+     if (code == 0)
+         return pred;
+     if (code < 0)
+         return 0xffff;
+ 
+-    sign  = get_bits1(&s->gb);
++    sign  = get_bits1(gb);
+     shift = fcode - 1;
+     val   = code;
+     if (shift) {
+         val  = (val - 1) << shift;
+-        val |= get_bits(&s->gb, shift);
++        val |= get_bits(gb, shift);
+         val++;
+     }
+     if (sign)
+@@ -130,8 +132,8 @@ static int mpeg_decode_motion(MpegEncContext *s, int fcode, int pred)
+         }                                                                     \
+     } while (0)
+ 
+-static inline int mpeg1_decode_block_inter(MpegEncContext *s,
+-                                           int16_t *block, int n)
++static av_always_inline int mpeg1_decode_block_inter(MpegEncContext *s, GetBitContext *gb,
++                                                     int16_t *block, int n)
+ {
+     int level, i, j, run;
+     const uint8_t *const scantable = s->intra_scantable.permutated;
+@@ -139,24 +141,24 @@ static inline int mpeg1_decode_block_inter(MpegEncContext *s,
+     const int qscale             = s->qscale;
+ 
+     {
+-        OPEN_READER(re, &s->gb);
++        OPEN_READER(re, gb);
+         i = -1;
+         // special case for first coefficient, no need to add second VLC table
+-        UPDATE_CACHE(re, &s->gb);
+-        if (((int32_t) GET_CACHE(re, &s->gb)) < 0) {
++        UPDATE_CACHE(re, gb);
++        if (((int32_t) GET_CACHE(re, gb)) < 0) {
+             level = (3 * qscale * quant_matrix[0]) >> 5;
+             level = (level - 1) | 1;
+-            if (GET_CACHE(re, &s->gb) & 0x40000000)
++            if (GET_CACHE(re, gb) & 0x40000000)
+                 level = -level;
+             block[0] = level;
+             i++;
+-            SKIP_BITS(re, &s->gb, 2);
+-            if (((int32_t) GET_CACHE(re, &s->gb)) <= (int32_t) 0xBFFFFFFF)
++            SKIP_BITS(re, gb, 2);
++            if (((int32_t) GET_CACHE(re, gb)) <= (int32_t) 0xBFFFFFFF)
+                 goto end;
+         }
+         /* now quantify & encode AC coefficients */
+         for (;;) {
+-            GET_RL_VLC(level, run, re, &s->gb, ff_mpeg1_rl_vlc,
++            GET_RL_VLC(level, run, re, gb, ff_mpeg1_rl_vlc,
+                        TEX_VLC_BITS, 2, 0);
+ 
+             if (level != 0) {
+@@ -166,22 +168,22 @@ static inline int mpeg1_decode_block_inter(MpegEncContext *s,
+                 j = scantable[i];
+                 level = ((level * 2 + 1) * qscale * quant_matrix[j]) >> 5;
+                 level = (level - 1) | 1;
+-                level = (level ^ SHOW_SBITS(re, &s->gb, 1)) -
+-                        SHOW_SBITS(re, &s->gb, 1);
+-                SKIP_BITS(re, &s->gb, 1);
++                level = (level ^ SHOW_SBITS(re, gb, 1)) -
++                        SHOW_SBITS(re, gb, 1);
++                SKIP_BITS(re, gb, 1);
+             } else {
+                 /* escape */
+-                run = SHOW_UBITS(re, &s->gb, 6) + 1;
+-                LAST_SKIP_BITS(re, &s->gb, 6);
+-                UPDATE_CACHE(re, &s->gb);
+-                level = SHOW_SBITS(re, &s->gb, 8);
+-                SKIP_BITS(re, &s->gb, 8);
++                run = SHOW_UBITS(re, gb, 6) + 1;
++                LAST_SKIP_BITS(re, gb, 6);
++                UPDATE_CACHE(re, gb);
++                level = SHOW_SBITS(re, gb, 8);
++                SKIP_BITS(re, gb, 8);
+                 if (level == -128) {
+-                    level = SHOW_UBITS(re, &s->gb, 8) - 256;
+-                    SKIP_BITS(re, &s->gb, 8);
++                    level = SHOW_UBITS(re, gb, 8) - 256;
++                    SKIP_BITS(re, gb, 8);
+                 } else if (level == 0) {
+-                    level = SHOW_UBITS(re, &s->gb, 8);
+-                    SKIP_BITS(re, &s->gb, 8);
++                    level = SHOW_UBITS(re, gb, 8);
++                    SKIP_BITS(re, gb, 8);
+                 }
+                 i += run;
+                 if (i > MAX_INDEX)
+@@ -199,13 +201,13 @@ static inline int mpeg1_decode_block_inter(MpegEncContext *s,
+             }
+ 
+             block[j] = level;
+-            if (((int32_t) GET_CACHE(re, &s->gb)) <= (int32_t) 0xBFFFFFFF)
++            if (((int32_t) GET_CACHE(re, gb)) <= (int32_t) 0xBFFFFFFF)
+                 break;
+-            UPDATE_CACHE(re, &s->gb);
++            UPDATE_CACHE(re, gb);
+         }
+ end:
+-        LAST_SKIP_BITS(re, &s->gb, 2);
+-        CLOSE_READER(re, &s->gb);
++        LAST_SKIP_BITS(re, gb, 2);
++        CLOSE_READER(re, gb);
+     }
+ 
+     check_scantable_index(s, i);
+@@ -214,8 +216,8 @@ end:
+     return 0;
+ }
+ 
+-static inline int mpeg2_decode_block_non_intra(MpegEncContext *s,
+-                                               int16_t *block, int n)
++static av_always_inline int mpeg2_decode_block_non_intra(MpegEncContext *s, GetBitContext *gb,
++                                                         int16_t *block, int n)
+ {
+     int level, i, j, run;
+     const uint8_t *const scantable = s->intra_scantable.permutated;
+@@ -226,7 +228,7 @@ static inline int mpeg2_decode_block_non_intra(MpegEncContext *s,
+     mismatch = 1;
+ 
+     {
+-        OPEN_READER(re, &s->gb);
++        OPEN_READER(re, gb);
+         i = -1;
+         if (n < 4)
+             quant_matrix = s->inter_matrix;
+@@ -234,22 +236,22 @@ static inline int mpeg2_decode_block_non_intra(MpegEncContext *s,
+             quant_matrix = s->chroma_inter_matrix;
+ 
+         // Special case for first coefficient, no need to add second VLC table.
+-        UPDATE_CACHE(re, &s->gb);
+-        if (((int32_t) GET_CACHE(re, &s->gb)) < 0) {
++        UPDATE_CACHE(re, gb);
++        if (((int32_t) GET_CACHE(re, gb)) < 0) {
+             level = (3 * qscale * quant_matrix[0]) >> 5;
+-            if (GET_CACHE(re, &s->gb) & 0x40000000)
++            if (GET_CACHE(re, gb) & 0x40000000)
+                 level = -level;
+             block[0]  = level;
+             mismatch ^= level;
+             i++;
+-            SKIP_BITS(re, &s->gb, 2);
+-            if (((int32_t) GET_CACHE(re, &s->gb)) <= (int32_t) 0xBFFFFFFF)
++            SKIP_BITS(re, gb, 2);
++            if (((int32_t) GET_CACHE(re, gb)) <= (int32_t) 0xBFFFFFFF)
+                 goto end;
+         }
+ 
+         /* now quantify & encode AC coefficients */
+         for (;;) {
+-            GET_RL_VLC(level, run, re, &s->gb, ff_mpeg1_rl_vlc,
++            GET_RL_VLC(level, run, re, gb, ff_mpeg1_rl_vlc,
+                        TEX_VLC_BITS, 2, 0);
+ 
+             if (level != 0) {
+@@ -258,16 +260,16 @@ static inline int mpeg2_decode_block_non_intra(MpegEncContext *s,
+                     break;
+                 j = scantable[i];
+                 level = ((level * 2 + 1) * qscale * quant_matrix[j]) >> 5;
+-                level = (level ^ SHOW_SBITS(re, &s->gb, 1)) -
+-                        SHOW_SBITS(re, &s->gb, 1);
+-                SKIP_BITS(re, &s->gb, 1);
++                level = (level ^ SHOW_SBITS(re, gb, 1)) -
++                        SHOW_SBITS(re, gb, 1);
++                SKIP_BITS(re, gb, 1);
+             } else {
+                 /* escape */
+-                run = SHOW_UBITS(re, &s->gb, 6) + 1;
+-                LAST_SKIP_BITS(re, &s->gb, 6);
+-                UPDATE_CACHE(re, &s->gb);
+-                level = SHOW_SBITS(re, &s->gb, 12);
+-                SKIP_BITS(re, &s->gb, 12);
++                run = SHOW_UBITS(re, gb, 6) + 1;
++                LAST_SKIP_BITS(re, gb, 6);
++                UPDATE_CACHE(re, gb);
++                level = SHOW_SBITS(re, gb, 12);
++                SKIP_BITS(re, gb, 12);
+ 
+                 i += run;
+                 if (i > MAX_INDEX)
+@@ -283,13 +285,13 @@ static inline int mpeg2_decode_block_non_intra(MpegEncContext *s,
+ 
+             mismatch ^= level;
+             block[j]  = level;
+-            if (((int32_t) GET_CACHE(re, &s->gb)) <= (int32_t) 0xBFFFFFFF)
++            if (((int32_t) GET_CACHE(re, gb)) <= (int32_t) 0xBFFFFFFF)
+                 break;
+-            UPDATE_CACHE(re, &s->gb);
++            UPDATE_CACHE(re, gb);
+         }
+ end:
+-        LAST_SKIP_BITS(re, &s->gb, 2);
+-        CLOSE_READER(re, &s->gb);
++        LAST_SKIP_BITS(re, gb, 2);
++        CLOSE_READER(re, gb);
+     }
+     block[63] ^= (mismatch & 1);
+ 
+@@ -299,8 +301,146 @@ end:
+     return 0;
+ }
+ 
+-static inline int mpeg2_decode_block_intra(MpegEncContext *s,
+-                                           int16_t *block, int n)
++#if ARCH_PPC
++/* moonlight-xbox360 (ff_xenon_tune's bit 0x40000000): an inter block's coefficients as above, the same values and
++ * the same bits read, with fewer of the instructions Xenon is slow at. FFmpeg's loop shifts by a register two or
++ * three times a coefficient (about 11 cycles each on Xenon against 2 for a constant shift) and multiplies twice:
++ * some 45 instructions a coefficient. Here one table look-up of the next 10 bits gives a common code's length
++ * with its sign bit, its run, its sign and 2 * level + 1 at once: one shift by a register a coefficient and 27
++ * instructions. On the console (2026-11-29, decbench "tune mpeg2 coefs"), six threads, 1080p: 3% less a frame at
++ * 25.9 Mbit/s, 2.5% at 13.4, nothing at 5.6, before the next code was looked up ahead (below); a multiply by 2^n
++ * in place of the shift was a little slower.
++ * Codes the table doesn't hold (escapes, codes longer than 9 bits) go through FFmpeg's own code, one at a time.
++ * An entry: bit 31 set for a code taken elsewhere (bit 30 too for the end of the block); otherwise 2 * level + 1
++ * in bits 16 to 23, the sign in bit 15, the run (as ff_mpeg1_rl_vlc has it, one more than the coded run) in bits
++ * 8 to 13, the bits used in bits 0 to 3. */
++static uint32_t xm_tex_non_intra[1024];
++static AVOnce xm_tex_once = AV_ONCE_INIT;
++
++static av_cold void xm_tex_init(void)
++{
++    for (int p = 0; p < 1024; p++) {
++        uint32_t e = 0x80000000u;
++        if (p >> 8 == 2) {
++            e = 0xC0000000u | 2;   /* "10": the end of the block (only ever looked at after a coefficient) */
++        } else {
++            const RL_VLC_ELEM *const t = &ff_mpeg1_rl_vlc[p >> 1];
++            if (t->len > 0 && t->len <= 9 && t->level > 0 && t->level <= 64 && t->run < 64)
++                e = (uint32_t)(2 * t->level + 1) << 16 | (uint32_t)((p >> (9 - t->len)) & 1) << 15 |
++                    (uint32_t)t->run << 8 | (uint32_t)(t->len + 1);
++        }
++        xm_tex_non_intra[p] = e;
++    }
++}
++
++static av_always_inline int xenon_mpeg2_block_non_intra(MpegEncContext *s, GetBitContext *gb, int16_t *block, int n)
++{
++    const uint8_t *const scantable = s->intra_scantable.permutated;
++    const uint16_t *const quant_matrix = n < 4 ? s->inter_matrix : s->chroma_inter_matrix;
++    const int qscale = s->qscale;
++    const uint8_t *const buf = gb->buffer;
++    unsigned idx = gb->index;
++    int mismatch = 1, i = -1, level, j;
++#define XM_CACHE() (AV_RB32(buf + (idx >> 3)) << (idx & 7))
++
++    uint32_t cache = XM_CACHE();
++    if ((int32_t)cache < 0) {   /* the first coefficient's own code, "1s": level 1, run 0 */
++        level = (3 * qscale * quant_matrix[0]) >> 5;
++        if (cache & 0x40000000)
++            level = -level;
++        block[0] = level;
++        mismatch ^= level;
++        i = 0;
++        idx += 2;
++    }
++    /* A code's entry is looked up while the coefficient before is still being worked out: this core runs in order
++     * and waits at each instruction whose input isn't ready, and the chain from the bit position to the next entry
++     * (a load, the shift by a register, a load) is some 25 cycles; the multiplies fill it. */
++    uint32_t e = xm_tex_non_intra[XM_CACHE() >> 22];
++    for (;;) {
++        if ((int32_t)e < 0) {
++            if ((int32_t)(e << 1) < 0) {   /* the end of the block */
++                idx += 2;
++                break;
++            }
++            /* FFmpeg's code for one coefficient, as mpeg2_decode_block_non_intra has it */
++            unsigned int re_index = idx, re_cache;
++            int run;
++            UPDATE_CACHE(re, gb);
++            GET_RL_VLC(level, run, re, gb, ff_mpeg1_rl_vlc, TEX_VLC_BITS, 2, 0);
++            if (level != 0) {
++                i += run;
++                if (i > MAX_INDEX)
++                    goto damaged;
++                j = scantable[i];
++                level = ((level * 2 + 1) * qscale * quant_matrix[j]) >> 5;
++                level = (level ^ SHOW_SBITS(re, gb, 1)) - SHOW_SBITS(re, gb, 1);
++                SKIP_BITS(re, gb, 1);
++            } else {
++                /* escape */
++                run = SHOW_UBITS(re, gb, 6) + 1;
++                LAST_SKIP_BITS(re, gb, 6);
++                UPDATE_CACHE(re, gb);
++                level = SHOW_SBITS(re, gb, 12);
++                SKIP_BITS(re, gb, 12);
++
++                i += run;
++                if (i > MAX_INDEX)
++                    goto damaged;
++                j = scantable[i];
++                if (level < 0) {
++                    level = ((-level * 2 + 1) * qscale * quant_matrix[j]) >> 5;
++                    level = -level;
++                } else {
++                    level = ((level * 2 + 1) * qscale * quant_matrix[j]) >> 5;
++                }
++            }
++            idx = re_index;
++            mismatch ^= level;
++            block[j] = level;
++            e = xm_tex_non_intra[XM_CACHE() >> 22];
++            continue;
++        }
++        idx += e & 15;
++        const uint32_t ahead = XM_CACHE();   /* the next code's bits */
++        i += (e >> 8) & 63;
++        if (i > MAX_INDEX)
++            goto damaged;
++        j = scantable[i];
++        const int magnitude = ((int)(e >> 16) * qscale * quant_matrix[j]) >> 5;
++        const int sign = (int32_t)(e << 16) >> 31;
++        level = (magnitude ^ sign) - sign;
++        e = xm_tex_non_intra[ahead >> 22];
++        mismatch ^= level;
++        block[j] = level;
++    }
++#undef XM_CACHE
++    gb->index = idx;
++    block[63] ^= mismatch & 1;
++    s->block_last_index[n] = i;
++    return 0;
++
++damaged:   /* as FFmpeg: the block's mismatch bit toggled, then the error (where reading stopped doesn't matter) */
++    gb->index = idx;
++    block[63] ^= mismatch & 1;
++    check_scantable_index(s, i);
++    return AVERROR_INVALIDDATA;
++}
++#endif
++
++/* moonlight-xbox360: an inter block's coefficients, by xenon_mpeg2_block_non_intra on the console when asked for
++ * (ff_xenon_tune's bit 0x40000000). */
++static av_always_inline int mpeg2_block_non_intra(MpegEncContext *s, GetBitContext *gb, int16_t *block, int n)
++{
++#if ARCH_PPC
++    if (ff_xenon_tune & 0x40000000)
++        return xenon_mpeg2_block_non_intra(s, gb, block, n);
++#endif
++    return mpeg2_decode_block_non_intra(s, gb, block, n);
++}
++
++static av_always_inline int mpeg2_decode_block_intra(MpegEncContext *s, GetBitContext *gb,
++                                                     int16_t *block, int n)
+ {
+     int level, dc, diff, i, j, run;
+     int component;
+@@ -318,7 +458,7 @@ static inline int mpeg2_decode_block_intra(MpegEncContext *s,
+         quant_matrix = s->chroma_intra_matrix;
+         component    = (n & 1) + 1;
+     }
+-    diff = decode_dc(&s->gb, component);
++    diff = decode_dc(gb, component);
+     dc  = s->last_dc[component];
+     dc += diff;
+     s->last_dc[component] = dc;
+@@ -332,11 +472,11 @@ static inline int mpeg2_decode_block_intra(MpegEncContext *s,
+         rl_vlc = ff_mpeg1_rl_vlc;
+ 
+     {
+-        OPEN_READER(re, &s->gb);
++        OPEN_READER(re, gb);
+         /* now quantify & encode AC coefficients */
+         for (;;) {
+-            UPDATE_CACHE(re, &s->gb);
+-            GET_RL_VLC(level, run, re, &s->gb, rl_vlc,
++            UPDATE_CACHE(re, gb);
++            GET_RL_VLC(level, run, re, gb, rl_vlc,
+                        TEX_VLC_BITS, 2, 0);
+ 
+             if (level == 127) {
+@@ -347,15 +487,15 @@ static inline int mpeg2_decode_block_intra(MpegEncContext *s,
+                     break;
+                 j = scantable[i];
+                 level = (level * qscale * quant_matrix[j]) >> 4;
+-                level = (level ^ SHOW_SBITS(re, &s->gb, 1)) -
+-                        SHOW_SBITS(re, &s->gb, 1);
+-                LAST_SKIP_BITS(re, &s->gb, 1);
++                level = (level ^ SHOW_SBITS(re, gb, 1)) -
++                        SHOW_SBITS(re, gb, 1);
++                LAST_SKIP_BITS(re, gb, 1);
+             } else {
+                 /* escape */
+-                run = SHOW_UBITS(re, &s->gb, 6) + 1;
+-                SKIP_BITS(re, &s->gb, 6);
+-                level = SHOW_SBITS(re, &s->gb, 12);
+-                LAST_SKIP_BITS(re, &s->gb, 12);
++                run = SHOW_UBITS(re, gb, 6) + 1;
++                SKIP_BITS(re, gb, 6);
++                level = SHOW_SBITS(re, gb, 12);
++                LAST_SKIP_BITS(re, gb, 12);
+                 i += run;
+                 if (i > MAX_INDEX)
+                     break;
+@@ -371,7 +511,7 @@ static inline int mpeg2_decode_block_intra(MpegEncContext *s,
+             mismatch ^= level;
+             block[j]  = level;
+         }
+-        CLOSE_READER(re, &s->gb);
++        CLOSE_READER(re, gb);
+     }
+     block[63] ^= mismatch & 1;
+ 
+@@ -384,10 +524,10 @@ static inline int mpeg2_decode_block_intra(MpegEncContext *s,
+ /******************************************/
+ /* decoding */
+ 
+-static inline int get_dmv(MpegEncContext *s)
++static av_always_inline int get_dmv(GetBitContext *gb)
+ {
+-    if (get_bits1(&s->gb))
+-        return 1 - (get_bits1(&s->gb) << 1);
++    if (get_bits1(gb))
++        return 1 - (get_bits1(gb) << 1);
+     else
+         return 0;
+ }
+@@ -398,7 +538,28 @@ static inline int get_dmv(MpegEncContext *s)
+ #define MT_16X8  2
+ #define MT_DMV   3
+ 
+-static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
++/* moonlight-xbox360: mpegvideodec.h's mpeg_get_qscale, from the bit reader given. */
++static av_always_inline int mpeg_get_qscale_gb(const MpegEncContext *s, GetBitContext *gb)
++{
++    const int qscale = get_bits(gb, 5);
++    return s->q_scale_type ? ff_mpeg2_non_linear_qscale[qscale] : qscale << 1;
++}
++
++/* moonlight-xbox360: decbench's profile (xenon_mpeg.h): the ticks a part of mpeg_decode_mb takes. */
++#define XM_TICK_START() const uint64_t xm_t0 = ff_xenon_prof ? ff_xenon_mpeg_ticks() : 0
++#define XM_TICK_END(k)                                                                                       \
++    do {                                                                                                     \
++        if (ff_xenon_prof)                                                                                   \
++            ff_xenon_mpeg_prof[s->start_mb_y & (XMPROF_ROWS - 1)][k] += ff_xenon_mpeg_ticks() - xm_t0;     \
++    } while (0)
++
++/* moonlight-xbox360: the macroblock's syntax, read through gb. With ff_xenon_tune's bit 0x20000000, gb is a copy
++ * of s->gb on mpeg_decode_mb_local's stack that nothing else gets the address of, so the compiler keeps its
++ * position in a register for the whole macroblock (local). Through s->gb, each read stores the position and the
++ * next loads it back a few instructions later: on Xenon a load behind a store to the same place waits about 43
++ * cycles, some 20 to 40 times a coded macroblock. Every read is the same either way. */
++static av_always_inline int mpeg_decode_mb_internal(MpegEncContext *s, GetBitContext *gb, int16_t block[12][64],
++                                                    int local)
+ {
+     int i, j, k, cbp, val, mb_type, motion_type;
+     const int mb_block_count = 4 + (1 << s->chroma_format);
+@@ -438,8 +599,8 @@ static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
+     switch (s->pict_type) {
+     default:
+     case AV_PICTURE_TYPE_I:
+-        if (get_bits1(&s->gb) == 0) {
+-            if (get_bits1(&s->gb) == 0) {
++        if (get_bits1(gb) == 0) {
++            if (get_bits1(gb) == 0) {
+                 av_log(s->avctx, AV_LOG_ERROR,
+                        "Invalid mb type in I-frame at %d %d\n",
+                        s->mb_x, s->mb_y);
+@@ -451,7 +612,7 @@ static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
+         }
+         break;
+     case AV_PICTURE_TYPE_P:
+-        mb_type = get_vlc2(&s->gb, ff_mb_ptype_vlc, MB_PTYPE_VLC_BITS, 1);
++        mb_type = get_vlc2(gb, ff_mb_ptype_vlc, MB_PTYPE_VLC_BITS, 1);
+         if (mb_type < 0) {
+             av_log(s->avctx, AV_LOG_ERROR,
+                    "Invalid mb type in P-frame at %d %d\n", s->mb_x, s->mb_y);
+@@ -459,7 +620,7 @@ static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
+         }
+         break;
+     case AV_PICTURE_TYPE_B:
+-        mb_type = get_vlc2(&s->gb, ff_mb_btype_vlc, MB_BTYPE_VLC_BITS, 1);
++        mb_type = get_vlc2(gb, ff_mb_btype_vlc, MB_BTYPE_VLC_BITS, 1);
+         if (mb_type < 0) {
+             av_log(s->avctx, AV_LOG_ERROR,
+                    "Invalid mb type in B-frame at %d %d\n", s->mb_x, s->mb_y);
+@@ -470,7 +631,9 @@ static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
+     ff_tlog(s->avctx, "mb_type=%x\n", mb_type);
+ //    motion_type = 0; /* avoid warning */
+     if (IS_INTRA(mb_type)) {
++        XM_TICK_START();
+         s->bdsp.clear_blocks(s->block[0]);
++        XM_TICK_END(XMPROF_CLEAR);
+ 
+         if (!s->chroma_y_shift)
+             s->bdsp.clear_blocks(s->block[6]);
+@@ -479,26 +642,29 @@ static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
+         // FIXME: add an interlaced_dct coded var?
+         if (s->picture_structure == PICT_FRAME &&
+             !s->frame_pred_frame_dct)
+-            s->interlaced_dct = get_bits1(&s->gb);
++            s->interlaced_dct = get_bits1(gb);
+ 
+         if (IS_QUANT(mb_type))
+-            s->qscale = mpeg_get_qscale(s);
++            s->qscale = mpeg_get_qscale_gb(s, gb);
+ 
+         if (s->concealment_motion_vectors) {
+             /* just parse them */
+             if (s->picture_structure != PICT_FRAME)
+-                skip_bits1(&s->gb);  /* field select */
++                skip_bits1(gb);  /* field select */
+ 
+             s->mv[0][0][0]      =
+             s->last_mv[0][0][0] =
+-            s->last_mv[0][1][0] = mpeg_decode_motion(s, s->mpeg_f_code[0][0],
++            s->last_mv[0][1][0] = mpeg_decode_motion(gb, s->mpeg_f_code[0][0],
+                                                      s->last_mv[0][0][0]);
+             s->mv[0][0][1]      =
+             s->last_mv[0][0][1] =
+-            s->last_mv[0][1][1] = mpeg_decode_motion(s, s->mpeg_f_code[0][1],
++            s->last_mv[0][1][1] = mpeg_decode_motion(gb, s->mpeg_f_code[0][1],
+                                                      s->last_mv[0][0][1]);
+ 
+-            check_marker(s->avctx, &s->gb, "after concealment_motion_vectors");
++            /* check_marker, which would take gb's address if not inlined */
++            if (!get_bits1(gb))
++                av_log(s->avctx, AV_LOG_INFO, "Marker bit missing at %d of %d %s\n",
++                       get_bits_count(gb) - 1, gb->size_in_bits, "after concealment_motion_vectors");
+         } else {
+             /* reset mv prediction */
+             memset(s->last_mv, 0, sizeof(s->last_mv));
+@@ -506,16 +672,23 @@ static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
+         s->mb_intra = 1;
+ 
+         if (s->codec_id == AV_CODEC_ID_MPEG2VIDEO) {
++            XM_TICK_START();
+             for (i = 0; i < mb_block_count; i++)
+-                if ((ret = mpeg2_decode_block_intra(s, s->block[i], i)) < 0)
++                if ((ret = mpeg2_decode_block_intra(s, gb, s->block[i], i)) < 0)
+                     return ret;
++            XM_TICK_END(XMPROF_COEF_INTRA);
+         } else {
+             for (i = 0; i < 6; i++) {
++                /* moonlight-xbox360: through s->gb, so that a local gb's address is never taken */
++                if (local)
++                    s->gb.index = gb->index;
+                 ret = ff_mpeg1_decode_block_intra(&s->gb,
+                                                   s->intra_matrix,
+                                                   s->intra_scantable.permutated,
+                                                   s->last_dc, s->block[i],
+                                                   i, s->qscale);
++                if (local)
++                    gb->index = s->gb.index;
+                 if (ret < 0) {
+                     av_log(s->avctx, AV_LOG_ERROR, "ac-tex damaged at %d %d\n",
+                            s->mb_x, s->mb_y);
+@@ -533,7 +706,7 @@ static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
+             if (s->picture_structure == PICT_FRAME) {
+                 if (s->picture_structure == PICT_FRAME
+                     && !s->frame_pred_frame_dct)
+-                    s->interlaced_dct = get_bits1(&s->gb);
++                    s->interlaced_dct = get_bits1(gb);
+                 s->mv_type = MV_TYPE_16X16;
+             } else {
+                 s->mv_type            = MV_TYPE_FIELD;
+@@ -542,7 +715,7 @@ static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
+             }
+ 
+             if (IS_QUANT(mb_type))
+-                s->qscale = mpeg_get_qscale(s);
++                s->qscale = mpeg_get_qscale_gb(s, gb);
+ 
+             s->last_mv[0][0][0] = 0;
+             s->last_mv[0][0][1] = 0;
+@@ -557,13 +730,13 @@ static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
+             if (s->picture_structure == PICT_FRAME && s->frame_pred_frame_dct) {
+                 motion_type = MT_FRAME;
+             } else {
+-                motion_type = get_bits(&s->gb, 2);
++                motion_type = get_bits(gb, 2);
+                 if (s->picture_structure == PICT_FRAME && HAS_CBP(mb_type))
+-                    s->interlaced_dct = get_bits1(&s->gb);
++                    s->interlaced_dct = get_bits1(gb);
+             }
+ 
+             if (IS_QUANT(mb_type))
+-                s->qscale = mpeg_get_qscale(s);
++                s->qscale = mpeg_get_qscale_gb(s, gb);
+ 
+             /* motion vectors */
+             s->mv_dir = MB_TYPE_MV_2_MV_DIR(mb_type);
+@@ -579,12 +752,12 @@ static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
+                             s->mv[i][0][0]      =
+                             s->last_mv[i][0][0] =
+                             s->last_mv[i][1][0] =
+-                                mpeg_decode_motion(s, s->mpeg_f_code[i][0],
++                                mpeg_decode_motion(gb, s->mpeg_f_code[i][0],
+                                                    s->last_mv[i][0][0]);
+                             s->mv[i][0][1]      =
+                             s->last_mv[i][0][1] =
+                             s->last_mv[i][1][1] =
+-                                mpeg_decode_motion(s, s->mpeg_f_code[i][1],
++                                mpeg_decode_motion(gb, s->mpeg_f_code[i][1],
+                                                    s->last_mv[i][0][1]);
+                             /* full_pel: only for MPEG-1 */
+                             if (s->full_pel[i]) {
+@@ -600,9 +773,9 @@ static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
+                         if (HAS_MV(mb_type, i)) {
+                             /* MT_16X8 */
+                             for (j = 0; j < 2; j++) {
+-                                s->field_select[i][j] = get_bits1(&s->gb);
++                                s->field_select[i][j] = get_bits1(gb);
+                                 for (k = 0; k < 2; k++) {
+-                                    val = mpeg_decode_motion(s, s->mpeg_f_code[i][k],
++                                    val = mpeg_decode_motion(gb, s->mpeg_f_code[i][k],
+                                                              s->last_mv[i][j][k]);
+                                     s->last_mv[i][j][k] = val;
+                                     s->mv[i][j][k]      = val;
+@@ -619,13 +792,13 @@ static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
+                     for (i = 0; i < 2; i++) {
+                         if (HAS_MV(mb_type, i)) {
+                             for (j = 0; j < 2; j++) {
+-                                s->field_select[i][j] = get_bits1(&s->gb);
+-                                val = mpeg_decode_motion(s, s->mpeg_f_code[i][0],
++                                s->field_select[i][j] = get_bits1(gb);
++                                val = mpeg_decode_motion(gb, s->mpeg_f_code[i][0],
+                                                          s->last_mv[i][j][0]);
+                                 s->last_mv[i][j][0] = val;
+                                 s->mv[i][j][0]      = val;
+                                 ff_tlog(s->avctx, "fmx=%d\n", val);
+-                                val = mpeg_decode_motion(s, s->mpeg_f_code[i][1],
++                                val = mpeg_decode_motion(gb, s->mpeg_f_code[i][1],
+                                                          s->last_mv[i][j][1] >> 1);
+                                 s->last_mv[i][j][1] = 2 * val;
+                                 s->mv[i][j][1]      = val;
+@@ -638,9 +811,9 @@ static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
+                     mb_type |= MB_TYPE_16x16 | MB_TYPE_INTERLACED;
+                     for (i = 0; i < 2; i++) {
+                         if (HAS_MV(mb_type, i)) {
+-                            s->field_select[i][0] = get_bits1(&s->gb);
++                            s->field_select[i][0] = get_bits1(gb);
+                             for (k = 0; k < 2; k++) {
+-                                val = mpeg_decode_motion(s, s->mpeg_f_code[i][k],
++                                val = mpeg_decode_motion(gb, s->mpeg_f_code[i][k],
+                                                          s->last_mv[i][0][k]);
+                                 s->last_mv[i][0][k] = val;
+                                 s->last_mv[i][1][k] = val;
+@@ -661,14 +834,14 @@ static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
+                         int dmx, dmy, mx, my, m;
+                         const int my_shift = s->picture_structure == PICT_FRAME;
+ 
+-                        mx = mpeg_decode_motion(s, s->mpeg_f_code[i][0],
++                        mx = mpeg_decode_motion(gb, s->mpeg_f_code[i][0],
+                                                 s->last_mv[i][0][0]);
+                         s->last_mv[i][0][0] = mx;
+                         s->last_mv[i][1][0] = mx;
+-                        dmx = get_dmv(s);
+-                        my  = mpeg_decode_motion(s, s->mpeg_f_code[i][1],
++                        dmx = get_dmv(gb);
++                        my  = mpeg_decode_motion(gb, s->mpeg_f_code[i][1],
+                                                  s->last_mv[i][0][1] >> my_shift);
+-                        dmy = get_dmv(s);
++                        dmy = get_dmv(gb);
+ 
+ 
+                         s->last_mv[i][0][1] = my * (1 << my_shift);
+@@ -713,12 +886,14 @@ static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
+ 
+         s->mb_intra = 0;
+         if (HAS_CBP(mb_type)) {
++            XM_TICK_START();
+             s->bdsp.clear_blocks(s->block[0]);
++            XM_TICK_END(XMPROF_CLEAR);
+ 
+-            cbp = get_vlc2(&s->gb, ff_mb_pat_vlc, MB_PAT_VLC_BITS, 1);
++            cbp = get_vlc2(gb, ff_mb_pat_vlc, MB_PAT_VLC_BITS, 1);
+             if (mb_block_count > 6) {
+                 cbp *= 1 << mb_block_count - 6;
+-                cbp  |= get_bits(&s->gb, mb_block_count - 6);
++                cbp  |= get_bits(gb, mb_block_count - 6);
+                 s->bdsp.clear_blocks(s->block[6]);
+             }
+             if (cbp <= 0) {
+@@ -729,20 +904,22 @@ static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
+ 
+             if (s->codec_id == AV_CODEC_ID_MPEG2VIDEO) {
+                 cbp <<= 12 - mb_block_count;
++                XM_TICK_START();
+ 
+                 for (i = 0; i < mb_block_count; i++) {
+                     if (cbp & (1 << 11)) {
+-                        if ((ret = mpeg2_decode_block_non_intra(s, s->block[i], i)) < 0)
++                        if ((ret = mpeg2_block_non_intra(s, gb, s->block[i], i)) < 0)
+                             return ret;
+                     } else {
+                         s->block_last_index[i] = -1;
+                     }
+                     cbp += cbp;
+                 }
++                XM_TICK_END(XMPROF_COEF_INTER);
+             } else {
+                 for (i = 0; i < 6; i++) {
+                     if (cbp & 32) {
+-                        if ((ret = mpeg1_decode_block_inter(s, s->block[i], i)) < 0)
++                        if ((ret = mpeg1_decode_block_inter(s, gb, s->block[i], i)) < 0)
+                             return ret;
+                     } else {
+                         s->block_last_index[i] = -1;
+@@ -761,6 +938,24 @@ static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
+     return 0;
+ }
+ 
++static av_noinline int mpeg_decode_mb_local(MpegEncContext *s, int16_t block[12][64])
++{
++    GetBitContext gb = s->gb;
++    const int ret = mpeg_decode_mb_internal(s, &gb, block, 1);
++    s->gb.index = gb.index;
++    return ret;
++}
++
++static av_noinline int mpeg_decode_mb_shared(MpegEncContext *s, int16_t block[12][64])
++{
++    return mpeg_decode_mb_internal(s, &s->gb, block, 0);
++}
++
++static int mpeg_decode_mb(MpegEncContext *s, int16_t block[12][64])
++{
++    return (ff_xenon_tune & 0x20000000) ? mpeg_decode_mb_local(s, block) : mpeg_decode_mb_shared(s, block);
++}
++
+ static av_cold int mpeg_decode_init(AVCodecContext *avctx)
+ {
+     Mpeg1Context *s    = avctx->priv_data;
+@@ -777,6 +972,9 @@ static av_cold int mpeg_decode_init(AVCodecContext *avctx)
+         return ret;
+ 
+     ff_mpeg12_init_vlcs();
++#if ARCH_PPC
++    ff_thread_once(&xm_tex_once, xm_tex_init);   /* moonlight-xbox360: after the VLCs it is made from */
++#endif
+ 
+     s2->chroma_format              = 1;
+     s->repeat_field                = 0;
+@@ -1387,8 +1585,23 @@ static int mpeg_field_start(Mpeg1Context *s1, const uint8_t *buf, int buf_size)
   * @return DECODE_SLICE_ERROR if the slice is damaged,
   *         DECODE_SLICE_OK if this slice is OK
   */
@@ -2170,7 +2933,7 @@ index 4f78461..e572b9c 100644
  {
      AVCodecContext *avctx = s->avctx;
      const int lowres      = s->avctx->lowres;
-@@ -1489,7 +1505,13 @@ static int mpeg_decode_slice(MpegEncContext *s, int mb_y,
+@@ -1489,7 +1702,13 @@ static int mpeg_decode_slice(MpegEncContext *s, int mb_y,
      }
  
      for (;;) {
@@ -2185,6 +2948,15 @@ index 4f78461..e572b9c 100644
              return ret;
  
          // Note motion_val is normally NULL unless we want to extract the MVs.
+@@ -2774,7 +2993,7 @@ static int ipu_decode_frame(AVCodecContext *avctx, AVFrame *frame,
+                                                       m->last_dc, s->block[n],
+                                                       n, m->qscale);
+                 } else {
+-                    ret = mpeg2_decode_block_intra(m, s->block[n], n);
++                    ret = mpeg2_decode_block_intra(m, &m->gb, s->block[n], n);
+                 }
+ 
+                 if (ret < 0)
 diff --git a/libavcodec/mpegvideo.c b/libavcodec/mpegvideo.c
 index 01e310e..b055573 100644
 --- a/libavcodec/mpegvideo.c
@@ -2202,7 +2974,7 @@ index 01e310e..b055573 100644
      if (s->avctx->pix_fmt == AV_PIX_FMT_NONE) {
          av_log(s->avctx, AV_LOG_ERROR,
 diff --git a/libavcodec/mpegvideo_dec.c b/libavcodec/mpegvideo_dec.c
-index 0c2937a..3cb14f7 100644
+index 0c2937a..e84f1f5 100644
 --- a/libavcodec/mpegvideo_dec.c
 +++ b/libavcodec/mpegvideo_dec.c
 @@ -35,6 +35,11 @@
@@ -2217,14 +2989,15 @@ index 0c2937a..3cb14f7 100644
  #include "mpegvideo.h"
  #include "mpegvideodec.h"
  #include "mpeg4videodec.h"
-@@ -900,14 +905,119 @@ static inline void add_dct(MpegEncContext *s,
+@@ -900,14 +905,121 @@ static inline void add_dct(MpegEncContext *s,
                             int16_t *block, int i, uint8_t *dest, int line_size)
  {
      if (s->block_last_index[i] >= 0) {
 +#ifdef AVCODEC_PPC_MPEG_XENON_VMX_H
 +        /* moonlight-xbox360: ff_xenon_tune's bit 2048, a block of one coefficient without the transform. */
 +        if (!s->block_last_index[i] && (ff_xenon_tune & 2048) &&
-+            (s->idsp.idct_add == ff_simple_idct_add_int16_8bit || s->idsp.idct_add == ff_xenon_idct_add) &&
++            (s->idsp.idct_add == ff_simple_idct_add_int16_8bit || s->idsp.idct_add == ff_xenon_idct_add ||
++             s->idsp.idct_add == ff_xenon_idct_add_small) &&
 +            xm_dc_add(dest, line_size, block))
 +            return;
 +#endif
@@ -2238,7 +3011,8 @@ index 0c2937a..3cb14f7 100644
 +{
 +#ifdef AVCODEC_PPC_MPEG_XENON_VMX_H
 +    if (!s->block_last_index[i] && (ff_xenon_tune & 2048) && s->codec_id == AV_CODEC_ID_MPEG2VIDEO &&
-+        (s->idsp.idct_put == ff_simple_idct_put_int16_8bit || s->idsp.idct_put == ff_xenon_idct_put) &&
++        (s->idsp.idct_put == ff_simple_idct_put_int16_8bit || s->idsp.idct_put == ff_xenon_idct_put ||
++         s->idsp.idct_put == ff_xenon_idct_put_small) &&
 +        xm_dc_put(dest, line_size, block))
 +        return;
 +#endif
@@ -2387,6 +3161,54 @@ index 50f76fa..63d2d2d 100644
                      } else {
                          dct_linesize = uvlinesize << s->interlaced_dct;
                          dct_offset   = s->interlaced_dct ? uvlinesize : uvlinesize*block_size;
+diff --git a/libavcodec/ppc/blockdsp.c b/libavcodec/ppc/blockdsp.c
+index d89b77e..ef6c0df 100644
+--- a/libavcodec/ppc/blockdsp.c
++++ b/libavcodec/ppc/blockdsp.c
+@@ -142,8 +142,43 @@ static void clear_block_altivec(int16_t *block)
+ }
+ #endif /* HAVE_ALTIVEC */
+ 
++#if HAVE_ALTIVEC
++/* moonlight-xbox360: a macroblock's six blocks cleared with 48 vector stores. FFmpeg's choice below uses dcbz128
++ * when the blocks start on a 128-byte line and memset otherwise, and where they start changes from one run to the
++ * next: on Xenon the dcbz128 way measured about 700 cycles a macroblock against about 115 (decbench, 2026-11-29). */
++static void clear_blocks_xenon(int16_t *blocks)
++{
++    if ((uintptr_t)blocks & 15) {
++        memset(blocks, 0, sizeof(int16_t) * 6 * 64);
++        return;
++    }
++    const vec_s16 zero = vec_splat_s16(0);
++    for (int i = 0; i < (int)sizeof(int16_t) * 6 * 64; i += 128) {
++        vec_st(zero, i, blocks);
++        vec_st(zero, i + 16, blocks);
++        vec_st(zero, i + 32, blocks);
++        vec_st(zero, i + 48, blocks);
++        vec_st(zero, i + 64, blocks);
++        vec_st(zero, i + 80, blocks);
++        vec_st(zero, i + 96, blocks);
++        vec_st(zero, i + 112, blocks);
++    }
++}
++
++extern int ff_xenon_tune;   /* h264dec.h */
++#endif
++
+ av_cold void ff_blockdsp_init_ppc(BlockDSPContext *c)
+ {
++#if HAVE_ALTIVEC
++    /* moonlight-xbox360: ff_xenon_tune's bit 16, read when a decoder opens */
++    if (ff_xenon_tune & 16) {
++        c->clear_blocks = clear_blocks_xenon;
++        c->clear_block = clear_block_altivec;
++        return;
++    }
++#endif
++
+     // common optimizations whether AltiVec is available or not
+     switch (check_dcbzl_effect()) {
+     case 32:
 diff --git a/libavcodec/ppc/fdctdsp.c b/libavcodec/ppc/fdctdsp.c
 index ae3c1b1..904515c 100644
 --- a/libavcodec/ppc/fdctdsp.c
@@ -4163,10 +4985,10 @@ index 4bf6b28..b905eba 100644
      if (!PPC_ALTIVEC(av_get_cpu_flags()))
          return;
 diff --git a/libavcodec/ppc/idctdsp.c b/libavcodec/ppc/idctdsp.c
-index a7acbc5..dec101e 100644
+index a7acbc5..b0b6abd 100644
 --- a/libavcodec/ppc/idctdsp.c
 +++ b/libavcodec/ppc/idctdsp.c
-@@ -253,9 +253,52 @@ static void idct_add_altivec(uint8_t *dest, ptrdiff_t stride, int16_t *blk)
+@@ -253,9 +253,69 @@ static void idct_add_altivec(uint8_t *dest, ptrdiff_t stride, int16_t *blk)
  
  #endif /* HAVE_ALTIVEC */
  
@@ -4199,6 +5021,23 @@ index a7acbc5..dec101e 100644
 +    else
 +        xm_idct(dest, stride, block, 0);
 +}
++
++/* The same with one multiply a product in the passes whose inputs allow it (ff_xenon_tune's bit 0x80000). */
++void ff_xenon_idct_add_small(uint8_t *dest, ptrdiff_t stride, int16_t *block)
++{
++    if (((uintptr_t)dest & 7) | ((uintptr_t)block & 15))
++        ff_simple_idct_add_int16_8bit(dest, stride, block);
++    else
++        xm_idct_any(dest, stride, block, 1, 1);
++}
++
++void ff_xenon_idct_put_small(uint8_t *dest, ptrdiff_t stride, int16_t *block)
++{
++    if (((uintptr_t)dest & 7) | ((uintptr_t)block & 15))
++        ff_simple_idct_put_int16_8bit(dest, stride, block);
++    else
++        xm_idct_any(dest, stride, block, 0, 1);
++}
 +#endif
 +
  av_cold void ff_idctdsp_init_ppc(IDCTDSPContext *c, AVCodecContext *avctx,
@@ -4208,8 +5047,8 @@ index a7acbc5..dec101e 100644
 +    /* moonlight-xbox360: ff_xenon_tune's bit 4096, read when a decoder opens; only in place of the simple IDCT. */
 +    if ((ff_xenon_tune & 4096) && c->idct_add == ff_simple_idct_add_int16_8bit &&
 +        c->idct_put == ff_simple_idct_put_int16_8bit) {
-+        c->idct_add = ff_xenon_idct_add;
-+        c->idct_put = ff_xenon_idct_put;
++        c->idct_add = (ff_xenon_tune & 0x80000) ? ff_xenon_idct_add_small : ff_xenon_idct_add;
++        c->idct_put = (ff_xenon_tune & 0x80000) ? ff_xenon_idct_put_small : ff_xenon_idct_put;
 +    }
 +#endif
 +    /* Xenon's VMX128 (Xbox 360) lacks the vector integer multiplies FFmpeg's own AltiVec IDCT uses, and that IDCT
@@ -4235,10 +5074,10 @@ index 90f2152..ffa2547 100644
          return;
 diff --git a/libavcodec/ppc/mpeg_xenon_vmx.h b/libavcodec/ppc/mpeg_xenon_vmx.h
 new file mode 100644
-index 0000000..69b7db5
+index 0000000..e6beabe
 --- /dev/null
 +++ b/libavcodec/ppc/mpeg_xenon_vmx.h
-@@ -0,0 +1,548 @@
+@@ -0,0 +1,668 @@
 +/* MPEG-2's residual for Xenon's VMX128 (Xbox 360): the blocks that need no transform.
 + * Part of FFmpeg, under its license (LGPL 2.1 or later, COPYING.LGPLv2.1); patches/ffmpeg-xenon-vmx128.patch. */
 +
@@ -4562,10 +5401,11 @@ index 0000000..69b7db5
 + * to a vector, 16 bits each: x0 in the first half of p01 and x1 in the second, and so on; o0 to o7 are its results
 + * as 32-bit integers, (a +- b) >> shift. rows: the row pass, where the C code turns a row with nothing but its first
 + * value into eight times that value, not what the formula gives. half: for XM_FOUR_AND_MISMATCH, which columns the
-+ * lanes are (0: 0 to 3, 1: 4 to 7).
++ * lanes are (0: 0 to 3, 1: 4 to 7). single: every input but x0 and x4 is within +-XM_SMALL, so that each sum of
++ * products stays under 2^24 with the inputs whole, and one multiply a product does (the inputs aren't split).
 + * Macros, not functions: results handed back through pointers, even from an inlined function, are kept on the
 + * stack by this compiler, and each is read back within a few instructions of being stored. */
-+#define XM_PASS(p01, p23, p45, p67, rows, inputs, half, o0, o1, o2, o3, o4, o5, o6, o7) \
++#define XM_PASS(p01, p23, p45, p67, rows, inputs, half, single, o0, o1, o2, o3, o4, o5, o6, o7) \
 +    do { \
 +        const int all = (inputs) == XM_ALL; \
 +        const xv_s32 low = xm_int(0); \
@@ -4576,7 +5416,46 @@ index 0000000..69b7db5
 +        /* The odd half first (it needs the most registers, and the even half's sums would hold four of them): an \
 +         * input at a time over all eight sums, so that no multiply waits for the one before it. */ \
 +        xv_s32 b0, b1, b2, b3; \
-+        { \
++        if (single) { \
++            const xv_f32 w1 = xm_weight(0), w3 = xm_weight(2), w5 = xm_weight(3), w7 = xm_weight(5); \
++            xv_f32 f0, f1, f2, f3; \
++            { \
++                const xv_f32 x1 = vec_ctf(vec_unpackl(p01), 0); \
++                f0 = vec_madd(w1, x1, zero); \
++                f1 = vec_madd(w3, x1, zero); \
++                f2 = vec_madd(w5, x1, zero); \
++                f3 = vec_madd(w7, x1, zero); \
++            } \
++            { \
++                const xv_f32 x3 = vec_ctf(vec_unpackl(p23), 0); \
++                f0 = vec_madd(w3, x3, f0); \
++                f1 = vec_nmsub(w7, x3, f1); \
++                f2 = vec_nmsub(w1, x3, f2); \
++                f3 = vec_nmsub(w5, x3, f3); \
++            } \
++            if (all) { \
++                const xv_f32 x5 = vec_ctf(vec_unpackl(p45), 0); \
++                f0 = vec_madd(w5, x5, f0); \
++                f1 = vec_nmsub(w1, x5, f1); \
++                f2 = vec_madd(w7, x5, f2); \
++                f3 = vec_madd(w3, x5, f3); \
++                const xv_f32 x7 = vec_ctf(vec_unpackl(p67), 0); \
++                f0 = vec_madd(w7, x7, f0); \
++                f1 = vec_nmsub(w5, x7, f1); \
++                f2 = vec_madd(w3, x7, f2); \
++                f3 = vec_nmsub(w1, x7, f3); \
++            } \
++            b0 = vec_cts(f0, 0); \
++            b1 = vec_cts(f1, 0); \
++            b2 = vec_cts(f2, 0); \
++            b3 = vec_cts(f3, 0); \
++            if ((inputs) == XM_FOUR_AND_MISMATCH) { \
++                b0 = vec_add(b0, vec_ld(0, xm_mismatch_b[0][half])); \
++                b1 = vec_add(b1, vec_ld(0, xm_mismatch_b[1][half])); \
++                b2 = vec_add(b2, vec_ld(0, xm_mismatch_b[2][half])); \
++                b3 = vec_add(b3, vec_ld(0, xm_mismatch_b[3][half])); \
++            } \
++        } else { \
 +            const xv_f32 w1 = xm_weight(0), w3 = xm_weight(2), w5 = xm_weight(3), w7 = xm_weight(5); \
 +            xv_f32 b0l, b0h, b1l, b1h, b2l, b2h, b3l, b3h; \
 +            { \
@@ -4665,6 +5544,17 @@ index 0000000..69b7db5
 +                d = all ? vec_sel(d, difference14, dc_only) : e; \
 +            } \
 +            const xv_f32 w2 = xm_weight(1), w6 = xm_weight(4); \
++            if (single) { \
++                const xv_f32 x2 = vec_ctf(vec_unpackh(p23), 0); \
++                xv_f32 uf = vec_madd(w2, x2, zero), vf = vec_madd(w6, x2, zero); \
++                if (all) { \
++                    const xv_f32 x6 = vec_ctf(vec_unpackh(p67), 0); \
++                    uf = vec_madd(w6, x6, uf); \
++                    vf = vec_nmsub(w2, x6, vf); \
++                } \
++                u = vec_cts(uf, 0); \
++                v = vec_cts(vf, 0); \
++            } else { \
 +            XM_SPLIT(x2, vec_unpackh(p23)); \
 +            xv_f32 ul = vec_madd(w2, x2l, zero), uh = vec_madd(w2, x2h, zero); \
 +            xv_f32 vl = vec_madd(w6, x2l, zero), vh = vec_madd(w6, x2h, zero); \
@@ -4677,6 +5567,7 @@ index 0000000..69b7db5
 +            } \
 +            u = XM_JOIN(u); \
 +            v = XM_JOIN(v); \
++            } \
 +        } \
 +        const xv_s32 a0 = vec_add(e, u), a1 = vec_add(d, v), a2 = vec_sub(d, v), a3 = vec_sub(e, u); \
 +        const xv_u32 shift = (rows) ? vec_splat_u32(11) : (xv_u32)xm_int(2); \
@@ -4693,7 +5584,7 @@ index 0000000..69b7db5
 +/* The row pass over four of the block's rows, r0 to r3: its results as the column pass takes them, 16 bits each as
 + * the C code stores them, two rows a vector: the four rows' columns 0 to 3 in y01 and y23, columns 4 to 7 in z01
 + * and z23. four: the rows' columns 4 to 7 are empty. */
-+#define XM_ROW_PASS(r0, r1, r2, r3, four, y01, y23, z01, z23) \
++#define XM_ROW_PASS(r0, r1, r2, r3, four, single, y01, y23, z01, z23) \
 +    do { \
 +        xv_s16 rr0 = r0; \
 +        XM_FROM_HERE(rr0); \
@@ -4707,7 +5598,7 @@ index 0000000..69b7db5
 +            c67 = vec_mergel(rt2, rt3); \
 +        } \
 +        xv_s32 ro0, ro1, ro2, ro3, ro4, ro5, ro6, ro7; \
-+        XM_PASS(c01, c23, c45, c67, 1, (four) ? XM_FOUR : XM_ALL, 0, ro0, ro1, ro2, ro3, ro4, ro5, ro6, ro7); \
++        XM_PASS(c01, c23, c45, c67, 1, (four) ? XM_FOUR : XM_ALL, 0, single, ro0, ro1, ro2, ro3, ro4, ro5, ro6, ro7); \
 +        /* Back to a row a group of four, cut to 16 bits. */ \
 +        const xv_s16 p02 = vec_pack(ro0, ro2), p13 = vec_pack(ro1, ro3); \
 +        const xv_s16 p46 = vec_pack(ro4, ro6), p57 = vec_pack(ro5, ro7); \
@@ -4721,7 +5612,7 @@ index 0000000..69b7db5
 +
 +/* The column pass over four columns: two rows a vector in, two rows a vector out (16 bits, the four columns of one
 + * row, then of the next). */
-+#define XM_COLUMN_PASS(y01, y23, y45, y67, inputs, half, q01, q23, q45, q67) \
++#define XM_COLUMN_PASS(y01, y23, y45, y67, inputs, half, single, q01, q23, q45, q67) \
 +    do { \
 +        xv_s16 cy01 = y01, cy23 = y23, cy45 = y45, cy67 = y67; \
 +        XM_FROM_HERE(cy01); \
@@ -4729,7 +5620,7 @@ index 0000000..69b7db5
 +        XM_FROM_HERE(cy45); \
 +        XM_FROM_HERE(cy67); \
 +        xv_s32 co0, co1, co2, co3, co4, co5, co6, co7; \
-+        XM_PASS(cy01, cy23, cy45, cy67, 0, inputs, half, co0, co1, co2, co3, co4, co5, co6, co7); \
++        XM_PASS(cy01, cy23, cy45, cy67, 0, inputs, half, single, co0, co1, co2, co3, co4, co5, co6, co7); \
 +        q01 = vec_packs(co0, co1); \
 +        q23 = vec_packs(co2, co3); \
 +        q45 = vec_packs(co4, co5); \
@@ -4750,9 +5641,70 @@ index 0000000..69b7db5
 +    return dest + stride;
 +}
 +
++/* For the passes with one multiply a product (single above): an input within +-XM_SMALL keeps W1 + W3 + W5 + W7
++ * (59384) times it under 2^24, so every sum of products is exact in a float. Most inter blocks' row passes qualify
++ * and about half of the column passes (four 1080p MPEG-2 clips, 2026-11-29). Which lanes are looked at: a row's
++ * columns other than 0 and 4 (x0 and x4, which aren't multiplied by floats), and in two rows a vector the second
++ * row only (rows 1 and 5, against 0 and 4). */
++#define XM_SMALL 282
++static const int16_t xm_small[3][8] __attribute__((aligned(16))) = {
++    { XM_SMALL, XM_SMALL, XM_SMALL, XM_SMALL, XM_SMALL, XM_SMALL, XM_SMALL, XM_SMALL },
++    { 0, -1, -1, -1, 0, -1, -1, -1 },
++    { 0, 0, 0, 0, -1, -1, -1, -1 },
++};
++
++XV_INLINE xv_s16 xm_small_vec(int i)
++{
++    const int16_t *p = xm_small[i];
++    __asm__("" : "+b"(p));
++    return vec_ld(0, p);
++}
++
++/* |v|, saturated (no lane wraps to a negative). */
++XV_INLINE xv_s16 xm_abs(xv_s16 v)
++{
++    return vec_max(v, vec_subs(vec_splat_s16(0), v));
++}
++
++/* Rows a to d as the row pass takes them: every value but columns 0 and 4 within +-XM_SMALL. */
++XV_INLINE int xm_rows_small(xv_s16 a, xv_s16 b, xv_s16 c, xv_s16 d)
++{
++    const xv_s16 m = vec_and(vec_max(vec_max(xm_abs(a), xm_abs(b)), vec_max(xm_abs(c), xm_abs(d))), xm_small_vec(1));
++    return vec_all_le(m, xm_small_vec(0));
++}
++
++/* A column pass's inputs (two rows a vector): rows 1, 2, 3, 5, 6 and 7 within +-XM_SMALL. y45 and y67 are rows 4
++ * to 7, or (four) not there. */
++XV_INLINE int xm_columns_small(xv_s16 y01, xv_s16 y23, xv_s16 y45, xv_s16 y67, int four)
++{
++    const xv_s16 second = xm_small_vec(2);
++    xv_s16 m = vec_max(vec_and(xm_abs(y01), second), xm_abs(y23));
++    if (!four)
++        m = vec_max(m, vec_max(vec_and(xm_abs(y45), second), xm_abs(y67)));
++    return vec_all_le(m, xm_small_vec(0));
++}
++
++/* A column pass, with one multiply a product when its inputs allow it (try_single). */
++#define XM_COLUMN_PASS_ANY(y01, y23, y45, y67, inputs, half, try_single, q01, q23, q45, q67) \
++    do { \
++        if ((try_single) && xm_columns_small(y01, y23, y45, y67, (inputs) != XM_ALL)) \
++            XM_COLUMN_PASS(y01, y23, y45, y67, inputs, half, 1, q01, q23, q45, q67); \
++        else \
++            XM_COLUMN_PASS(y01, y23, y45, y67, inputs, half, 0, q01, q23, q45, q67); \
++    } while (0)
++
++#define XM_ROW_PASS_ANY(r0, r1, r2, r3, four, try_single, y01, y23, z01, z23) \
++    do { \
++        if ((try_single) && xm_rows_small(r0, r1, r2, r3)) \
++            XM_ROW_PASS(r0, r1, r2, r3, four, 1, y01, y23, z01, z23); \
++        else \
++            XM_ROW_PASS(r0, r1, r2, r3, four, 0, y01, y23, z01, z23); \
++    } while (0)
++
 +/* The block's transform, added to the 8x8 pixels at dest (add) or put there. block and dest's rows are aligned as
-+ * the decoder has them: the block to 16 bytes, dest to 8. Leaves the block as it was. */
-+XV_INLINE void xm_idct(uint8_t *dest, ptrdiff_t stride, const int16_t *block, int add)
++ * the decoder has them: the block to 16 bytes, dest to 8. Leaves the block as it was. try_single: passes whose
++ * inputs are small enough take one multiply a product (ff_xenon_tune's bit 0x80000, ppc/idctdsp.c). */
++XV_INLINE void xm_idct_any(uint8_t *dest, ptrdiff_t stride, const int16_t *block, int add, int try_single)
 +{
 +    typedef uint64_t __attribute__((may_alias)) xm_u64;
 +    const xm_u64 *const halves = (const xm_u64 *)block;   /* half a row of the block each; big-endian, so the last
@@ -4761,21 +5713,21 @@ index 0000000..69b7db5
 +    xv_s16 y01, y23, z01, z23, q01, q23, q45, q67, w01, w23, w45, w67;
 +
 +    if (halves[1] | halves[3] | halves[5] | halves[7])
-+        XM_ROW_PASS(r0, r1, r2, r3, 0, y01, y23, z01, z23);
++        XM_ROW_PASS_ANY(r0, r1, r2, r3, 0, try_single, y01, y23, z01, z23);
 +    else
-+        XM_ROW_PASS(r0, r1, r2, r3, 1, y01, y23, z01, z23);
++        XM_ROW_PASS_ANY(r0, r1, r2, r3, 1, try_single, y01, y23, z01, z23);
 +    if (halves[8] | halves[9] | halves[10] | halves[11] | halves[12] | halves[13] | halves[14] | (halves[15] > 1)) {
 +        const xv_s16 r4 = vec_ld(64, block), r5 = vec_ld(80, block), r6 = vec_ld(96, block), r7 = vec_ld(112, block);
 +        xv_s16 y45, y67, z45, z67;
-+        XM_ROW_PASS(r4, r5, r6, r7, 0, y45, y67, z45, z67);
-+        XM_COLUMN_PASS(y01, y23, y45, y67, XM_ALL, 0, q01, q23, q45, q67);
-+        XM_COLUMN_PASS(z01, z23, z45, z67, XM_ALL, 1, w01, w23, w45, w67);
++        XM_ROW_PASS_ANY(r4, r5, r6, r7, 0, try_single, y45, y67, z45, z67);
++        XM_COLUMN_PASS_ANY(y01, y23, y45, y67, XM_ALL, 0, try_single, q01, q23, q45, q67);
++        XM_COLUMN_PASS_ANY(z01, z23, z45, z67, XM_ALL, 1, try_single, w01, w23, w45, w67);
 +    } else if (halves[15]) {
-+        XM_COLUMN_PASS(y01, y23, y01, y01, XM_FOUR_AND_MISMATCH, 0, q01, q23, q45, q67);
-+        XM_COLUMN_PASS(z01, z23, z01, z01, XM_FOUR_AND_MISMATCH, 1, w01, w23, w45, w67);
++        XM_COLUMN_PASS_ANY(y01, y23, y01, y01, XM_FOUR_AND_MISMATCH, 0, try_single, q01, q23, q45, q67);
++        XM_COLUMN_PASS_ANY(z01, z23, z01, z01, XM_FOUR_AND_MISMATCH, 1, try_single, w01, w23, w45, w67);
 +    } else {
-+        XM_COLUMN_PASS(y01, y23, y01, y01, XM_FOUR, 0, q01, q23, q45, q67);
-+        XM_COLUMN_PASS(z01, z23, z01, z01, XM_FOUR, 1, w01, w23, w45, w67);
++        XM_COLUMN_PASS_ANY(y01, y23, y01, y01, XM_FOUR, 0, try_single, q01, q23, q45, q67);
++        XM_COLUMN_PASS_ANY(z01, z23, z01, z01, XM_FOUR, 1, try_single, w01, w23, w45, w67);
 +    }
 +    dest = xm_two_rows(dest, stride, q01, w01, add);
 +    dest = xm_two_rows(dest, stride, q23, w23, add);
@@ -4783,8 +5735,15 @@ index 0000000..69b7db5
 +    xm_two_rows(dest, stride, q67, w67, add);
 +}
 +
++XV_INLINE void xm_idct(uint8_t *dest, ptrdiff_t stride, const int16_t *block, int add)
++{
++    xm_idct_any(dest, stride, block, add, 0);
++}
++
 +void ff_xenon_idct_add(uint8_t *dest, ptrdiff_t stride, int16_t *block);   /* ppc/idctdsp.c */
 +void ff_xenon_idct_put(uint8_t *dest, ptrdiff_t stride, int16_t *block);
++void ff_xenon_idct_add_small(uint8_t *dest, ptrdiff_t stride, int16_t *block);
++void ff_xenon_idct_put_small(uint8_t *dest, ptrdiff_t stride, int16_t *block);
 +
 +#endif
 diff --git a/libavcodec/ppc/mpegvideo_altivec.c b/libavcodec/ppc/mpegvideo_altivec.c
@@ -4950,10 +5909,10 @@ index d5954ad..54066fa 100644
  #endif
 diff --git a/libavcodec/xenon_mpeg.h b/libavcodec/xenon_mpeg.h
 new file mode 100644
-index 0000000..f5058b1
+index 0000000..55221ad
 --- /dev/null
 +++ b/libavcodec/xenon_mpeg.h
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,31 @@
 +/* moonlight-xbox360: what the MPEG-2 decoder's slice threads spend where, for dev/bench's tune passes.
 + * Part of FFmpeg, under its license (LGPL 2.1 or later); patches/ffmpeg-xenon-vmx128.patch. */
 +
@@ -4965,10 +5924,11 @@ index 0000000..f5058b1
 +
 +/* Ticks of the timebase, and counts. A slice context's row is its first macroblock row, so no two threads share
 + * one. Blocks by kind: only a DC coefficient; that and the last coefficient MPEG-2's mismatch control toggles;
-+ * then by the last coefficient's place in scan order, up to 2, 9, 20, and beyond. */
++ * then by the last coefficient's place in scan order, up to 2, 9, 20, and beyond. Then the
++ * ticks of reading inter blocks' coefficients, intra blocks', and of clearing the blocks before. */
 +enum { XMPROF_PARSE, XMPROF_MC, XMPROF_IDCT, XMPROF_TOTAL, XMPROF_MID, XMPROF_MBS, XMPROF_SKIPPED, XMPROF_INTRA,
 +       XMPROF_NO_RESIDUAL, XMPROF_ZERO_MV, XMPROF_HPEL, XMPROF_BLOCKS = XMPROF_HPEL + 4, XMPROF_BLOCK_KIND,
-+       XMPROF_N = 32 };
++       XMPROF_COEF_INTER = XMPROF_BLOCK_KIND + 6, XMPROF_COEF_INTRA, XMPROF_CLEAR, XMPROF_N = 32 };
 +enum { XMPROF_ROWS = 128 };
 +
 +extern int ff_xenon_prof, ff_xenon_tune;   /* h264dec.h */

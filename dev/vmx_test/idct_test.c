@@ -1,5 +1,6 @@
 /* The Xenon vector IDCT and the one-coefficient shortcut (libavcodec/ppc/mpeg_xenon_vmx.h) against FFmpeg's simple
- * IDCT in C, under QEMU (dev/vmx_test/run.sh): every pixel must match, for blocks of every kind. */
+ * IDCT in C, under QEMU (dev/vmx_test/run.sh): every pixel must match, for blocks of every kind. The IDCT both
+ * ways: every multiply split in two, and with one multiply in the passes whose inputs are small enough. */
 #include "config.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,14 +33,20 @@ static void check(const int16_t *coefficients, const char *what)
                 ff_simple_idct_add_int16_8bit(dest_c + offset, 32, block_c);
             else
                 ff_simple_idct_put_int16_8bit(dest_c + offset, 32, block_c);
+            static uint8_t dest_s[8 * 32 + 32] __attribute__((aligned(16)));
+            memcpy(dest_s, dest_v, sizeof dest_s);
             xm_idct(dest_v + offset, 32, block_v, add);
-            checked++;
-            if (memcmp(dest_c, dest_v, sizeof dest_c) && failures++ < 5) {
-                printf("FAIL %s (%s, offset %d):", what, add ? "add" : "put", offset);
-                for (int i = 0; i < 64; i++)
-                    printf(" %d", coefficients[i]);
-                printf("\n");
-            }
+            memcpy(block_v, coefficients, sizeof block_v);
+            xm_idct_any(dest_s + offset, 32, block_v, add, 1);
+            checked += 2;
+            for (int single = 0; single < 2; single++)
+                if (memcmp(dest_c, single ? dest_s : dest_v, sizeof dest_c) && failures++ < 5) {
+                    printf("FAIL %s%s (%s, offset %d):", what, single ? ", one multiply" : "", add ? "add" : "put",
+                           offset);
+                    for (int i = 0; i < 64; i++)
+                        printf(" %d", coefficients[i]);
+                    printf("\n");
+                }
             /* The shortcuts cover blocks of a DC coefficient and perhaps the mismatch bit. */
             int only_dc = coefficients[63] == 0 || coefficients[63] == 1;
             for (int i = 1; i < 63; i++)
@@ -98,6 +105,18 @@ int main(void)
         if (round & 1)
             b[63] ^= 1;
         check(b, "random");
+    }
+    /* Around the one-multiply limit (+-282): every coefficient set, all within it or some just past it. */
+    for (int round = 0; round < 60000; round++) {
+        const int limit = 270 + round % 30;
+        for (int i = 0; i < 64; i++)
+            b[i] = round % 4 == 0 ? (rnd() & 1 ? limit : -limit) : (int)(rnd() % (2 * limit + 1)) - limit;
+        if (round % 3 == 0)
+            for (int i = 0; i < 64; i += 4)
+                b[i] = 0;
+        if (round % 5 == 0)
+            b[0] = (int)(rnd() % 4096) - 2048;   /* x0 and x4 aren't multiplied by floats: any size */
+        check(b, "near the limit");
     }
     /* All at the extremes. */
     for (int round = 0; round < 4000; round++) {

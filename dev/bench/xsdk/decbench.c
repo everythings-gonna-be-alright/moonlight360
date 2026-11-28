@@ -255,7 +255,7 @@ static const Pass thread_passes[] = {
  * coefficients, with the bytes of the stream each reads. */
 /* The decoder as the app runs it today: h264_mb.c's ff_xenon_tune default (2026-11-29). */
 #define APP_TUNE (8 | 32 | 64 | 128 | 768 | 1024 | 2048 | 4096 | 0x400000 | 0x2000000 | 0x4000000 | 0x8000000 | \
-                  0x10000000)
+                  0x10000000 | 0x20000000 | 0x40000000 | 16 | 0x80000)
 static const Pass profile_passes[] = {
     { "6 frame threads (the app)", RECORDED, FRAMES(6), .tune = APP_TUNE, APP_NOW, .plain = true },
     { "6 frame thr, waits timed", RECORDED, FRAMES(6), .tune = APP_TUNE, APP_NOW, .plain = true, .waits = true },
@@ -480,6 +480,51 @@ static const Pass idct8_passes[] = {
     { "6 thr, direct, again", n, SIX, .tune = MPEG_NOW | MPEG_DIRECT, APP_NOW }
 static const Pass mpeg2_direct_passes[] = { MPEG2_DIRECT(M5), MPEG2_DIRECT(M13), MPEG2_DIRECT(M26) };
 
+/* "tune mpeg2 reader", 2026-11-29: a macroblock's syntax read with the bit position held in a register throughout
+ * (ff_xenon_tune's 0x20000000, mpeg12dec.c) against FFmpeg's way, which stores it and loads it back at every read.
+ * The rest as the app decodes today. */
+#define MPEG_READER 0x20000000
+#define MPEG_COEFS 0x40000000
+#define MPEG_TODAY (APP_TUNE & ~MPEG_READER & ~MPEG_COEFS)
+#define MPEG2_READER(n) \
+    { "6 thr, FFmpeg's reader", n, SIX, .tune = MPEG_TODAY, APP_NOW }, \
+    { "6 thr, position in a register", n, SIX, .tune = MPEG_TODAY | MPEG_READER, APP_NOW }, \
+    { "1 thr, FFmpeg's reader", n, ONE, .tune = MPEG_TODAY, APP_NOW }, \
+    { "1 thr, position in a register", n, ONE, .tune = MPEG_TODAY | MPEG_READER, APP_NOW }, \
+    { "PROFILE, 1 thr, FFmpeg's", n, ONE, .prof = true, .tune = MPEG_TODAY, APP_NOW }, \
+    { "PROFILE, 1 thr, register", n, ONE, .prof = true, .tune = MPEG_TODAY | MPEG_READER, APP_NOW }, \
+    { "6 thr, FFmpeg's, again", n, SIX, .tune = MPEG_TODAY, APP_NOW }, \
+    { "6 thr, register, again", n, SIX, .tune = MPEG_TODAY | MPEG_READER, APP_NOW }
+static const Pass mpeg2_reader_passes[] = { MPEG2_READER(M5), MPEG2_READER(M13), MPEG2_READER(M26) };
+
+/* "tune mpeg2 coefs", 2026-11-29: an inter block's coefficients by a table of the next 10 bits (ff_xenon_tune's
+ * 0x40000000, mpeg12dec.c) against FFmpeg's loop, both with the reader's position in a register. Run 368: 3% less
+ * at 25.9 Mbit/s, 2.5% at 13.4, nothing at 5.6; the bit position's shift as a multiply by 2^n was a little slower
+ * (taken out). The profiled passes split the reading of the bitstream: coefficients of inter and intra blocks,
+ * clearing the blocks, the rest (macroblock headers, motion vectors). */
+#define MPEG2_COEFS(n) \
+    { "6 thr, FFmpeg's loop", n, SIX, .tune = MPEG_TODAY | MPEG_READER, APP_NOW }, \
+    { "6 thr, table", n, SIX, .tune = MPEG_TODAY | MPEG_READER | MPEG_COEFS, APP_NOW }, \
+    { "PROFILE, 1 thr, FFmpeg's", n, ONE, .prof = true, .tune = MPEG_TODAY | MPEG_READER, APP_NOW }, \
+    { "PROFILE, 1 thr, table", n, ONE, .prof = true, .tune = MPEG_TODAY | MPEG_READER | MPEG_COEFS, APP_NOW }
+static const Pass mpeg2_coef_passes[] = { MPEG2_COEFS(M5), MPEG2_COEFS(M13), MPEG2_COEFS(M26) };
+
+/* "tune mpeg2 residual", 2026-11-29: a macroblock's blocks cleared with vector stores (ff_xenon_tune's bit 16,
+ * ppc/blockdsp.c) instead of dcbz128 or memset by where they happen to start; and the transform with one multiply
+ * a product in the passes whose inputs are within +-282 (0x80000, ppc/mpeg_xenon_vmx.h). Against today. */
+#define MPEG_CLEAR 16
+#define MPEG_SMALL 0x80000
+#define MPEG2_RESIDUAL(n) \
+    { "6 thr, today", n, SIX, .tune = APP_TUNE, APP_NOW }, \
+    { "6 thr, vector clear", n, SIX, .tune = APP_TUNE | MPEG_CLEAR, APP_NOW }, \
+    { "6 thr, one-multiply IDCT", n, SIX, .tune = APP_TUNE | MPEG_SMALL, APP_NOW }, \
+    { "6 thr, both", n, SIX, .tune = APP_TUNE | MPEG_CLEAR | MPEG_SMALL, APP_NOW }, \
+    { "PROFILE, 1 thr, today", n, ONE, .prof = true, .tune = APP_TUNE, APP_NOW }, \
+    { "PROFILE, 1 thr, both", n, ONE, .prof = true, .tune = APP_TUNE | MPEG_CLEAR | MPEG_SMALL, APP_NOW }, \
+    { "6 thr, today, again", n, SIX, .tune = APP_TUNE, APP_NOW }, \
+    { "6 thr, both, again", n, SIX, .tune = APP_TUNE | MPEG_CLEAR | MPEG_SMALL, APP_NOW }
+static const Pass mpeg2_residual_passes[] = { MPEG2_RESIDUAL(M5), MPEG2_RESIDUAL(M13), MPEG2_RESIDUAL(M26) };
+
 /* What memory alone costs a frame of whole-pixel motion compensation: every macroblock of a 1080p frame copied from
  * one picture to another as the decoder does it (16 rows of 16 luma bytes, 8 rows of 8 for each chroma plane, in
  * raster order), with the pictures in memory of each kind, with and without prefetching; and the same copy on one
@@ -596,7 +641,7 @@ static double ticks_a_ms;   /* the timebase's rate, measured in main */
 /* libavcodec/xenon_mpeg.h */
 enum { XMPROF_PARSE, XMPROF_MC, XMPROF_IDCT, XMPROF_TOTAL, XMPROF_MID, XMPROF_MBS, XMPROF_SKIPPED, XMPROF_INTRA,
        XMPROF_NO_RESIDUAL, XMPROF_ZERO_MV, XMPROF_HPEL, XMPROF_BLOCKS = XMPROF_HPEL + 4, XMPROF_BLOCK_KIND,
-       XMPROF_N = 32 };
+       XMPROF_COEF_INTER = XMPROF_BLOCK_KIND + 6, XMPROF_COEF_INTRA, XMPROF_CLEAR, XMPROF_N = 32 };
 extern uint64_t ff_xenon_mpeg_prof[128][XMPROF_N];
 
 static void print_mpeg2_profile(int frames_decoded, double ms_a_frame)
@@ -622,6 +667,9 @@ static void print_mpeg2_profile(int frames_decoded, double ms_a_frame)
            "%.0f up to 10, %.0f up to 21, %.0f further\n",
            t[XMPROF_BLOCKS], t[XMPROF_BLOCK_KIND], t[XMPROF_BLOCK_KIND + 1], t[XMPROF_BLOCK_KIND + 2],
            t[XMPROF_BLOCK_KIND + 3], t[XMPROF_BLOCK_KIND + 4], t[XMPROF_BLOCK_KIND + 5]);
+    printf("    reading, ms a frame: inter blocks' coefficients %.2f, intra blocks' %.2f, clearing blocks %.2f, the rest "
+           "%.2f\n", t[XMPROF_COEF_INTER] * ms, t[XMPROF_COEF_INTRA] * ms, t[XMPROF_CLEAR] * ms,
+           (t[XMPROF_PARSE] - t[XMPROF_COEF_INTER] - t[XMPROF_COEF_INTRA] - t[XMPROF_CLEAR]) * ms);
     printf("    cycles: bitstream %.0f a coded MB; motion %.0f an inter MB; residual %.0f a block\n",
            t[XMPROF_PARSE] * cyc / (coded > 0 ? coded : 1), t[XMPROF_MC] * cyc / (inter > 0 ? inter : 1),
            t[XMPROF_IDCT] * cyc / (t[XMPROF_BLOCKS] > 0 ? t[XMPROF_BLOCKS] : 1));
@@ -1269,6 +1317,151 @@ static void mpeg2_costs(void)
     fflush(stdout);
 }
 
+/* ---- CABAC bins alone, 2026-11-29 ("airplay bins") ----
+ * What a bin costs on Xenon, with FFmpeg's arithmetic copied here (cabac_functions.h) on the recording's bytes, to
+ * see before any rewrite what removing branches or a table lookup could save. Each variant decodes the same bins:
+ * the checksums show they agree. */
+typedef struct {
+    int low, range;
+    const uint8_t *bytestream_start, *bytestream, *bytestream_end;
+} BinCabac;   /* CABACContext's layout, for ff_init_cabac_decoder */
+extern const uint8_t ff_h264_cabac_tables[];
+int ff_init_cabac_decoder(BinCabac *c, const uint8_t *buf, int buf_size);
+#define B_NORM (ff_h264_cabac_tables + 0)
+#define B_LPS (ff_h264_cabac_tables + 512)
+#define B_MLPS (ff_h264_cabac_tables + 1024)
+enum { B_BITS = 16, B_MASK = (1 << 16) - 1 };
+
+static av_always_inline void bin_refill(BinCabac *c)
+{
+    const int i = __builtin_ctz(c->low) - B_BITS;
+    const unsigned x = -B_MASK + (c->bytestream[0] << 9) + (c->bytestream[1] << 1);
+    c->low += x << i;
+    c->bytestream += 2;
+}
+
+/* FFmpeg's get_cabac_inline, with norm_shift from the table (as now), or by cntlzw (clz). */
+static av_always_inline int bin_get(BinCabac *c, uint8_t *state, int clz)
+{
+    int s = *state;
+    const int lps = B_LPS[2 * (c->range & 0xC0) + s];
+    c->range -= lps;
+    int mask = ((c->range << (B_BITS + 1)) - c->low) >> 31;
+    c->low -= (c->range << (B_BITS + 1)) & mask;
+    c->range += (lps - c->range) & mask;
+    s ^= mask;
+    *state = (B_MLPS + 128)[s];
+    const int bit = s & 1;
+    const int shift = clz ? __builtin_clz(c->range) - 23 : B_NORM[c->range];
+    c->range <<= shift;
+    c->low <<= shift;
+    if (!(c->low & B_MASK))
+        bin_refill(c);
+    return bit;
+}
+
+/* The same bin computed into separate outputs, the state written by the caller: for a branch-free choice. */
+static av_always_inline int bin_peek(const BinCabac *c, int s, int *low, int *range, int *state)
+{
+    const int lps = B_LPS[2 * (c->range & 0xC0) + s];
+    int r = c->range - lps;
+    const int mask = ((r << (B_BITS + 1)) - c->low) >> 31;
+    int l = c->low - ((r << (B_BITS + 1)) & mask);
+    r += (lps - r) & mask;
+    s ^= mask;
+    *state = (B_MLPS + 128)[s];
+    const int shift = __builtin_clz(r) - 23;
+    *range = r << shift;
+    *low = l << shift;
+    return s & 1;
+}
+
+enum { BIN_MODES = 5 };
+static __attribute__((noinline)) uint32_t bin_loop(int mode, const uint8_t *data, int size, int bins, uint32_t *used)
+{
+    BinCabac c;
+    uint8_t ctx[64];
+    for (int i = 0; i < 64; i++)
+        ctx[i] = (uint8_t)(i * 7 % 126);
+    ff_init_cabac_decoder(&c, data, size);
+    uint32_t acc = 1;
+    int k = 0, n = 0;
+    while (n < bins) {
+        if (c.bytestream > c.bytestream_end - 64) {   /* round again */
+            ff_init_cabac_decoder(&c, data, size);
+        }
+        switch (mode) {
+        case 0:   /* the chain alone: no branch on the bit */
+            acc += bin_get(&c, &ctx[k], 0);
+            k = (k + 1) & 15;
+            n++;
+            break;
+        case 1:   /* the same with cntlzw for the shift */
+            acc += bin_get(&c, &ctx[k], 1);
+            k = (k + 1) & 15;
+            n++;
+            break;
+        case 2:   /* a significance map: sig bin, and a last bin only after a 1 (a branch on the bit) */
+            if (bin_get(&c, &ctx[k], 1)) {
+                acc += 3;
+                if (bin_get(&c, &ctx[32 + k], 1))
+                    k = -1;
+                n++;
+            }
+            k = (k + 1) & 15;
+            n++;
+            break;
+        case 3: {  /* the same without the branch: the last bin worked out anyway, kept only after a 1 */
+            const int sig = bin_get(&c, &ctx[k], 1);
+            int low, range, state;
+            const int last = bin_peek(&c, ctx[32 + k], &low, &range, &state);
+            const int m = -sig;   /* all ones after a 1 */
+            c.low = (low & m) | (c.low & ~m);
+            c.range = (range & m) | (c.range & ~m);
+            ctx[32 + k] = (uint8_t)((state & m) | (ctx[32 + k] & ~m));
+            if (!(c.low & B_MASK))
+                bin_refill(&c);
+            acc += 3 & m;
+            k = (((k + 1) & 15) & ~(-(sig & last))) | (0 & -(sig & last));
+            n += 1 + sig;
+            break;
+        }
+        default:   /* the table and a branch on each bit: as FFmpeg's loop is now */
+            if (bin_get(&c, &ctx[k], 0)) {
+                acc += 3;
+                if (bin_get(&c, &ctx[32 + k], 0))
+                    k = -1;
+                n++;
+            }
+            k = (k + 1) & 15;
+            n++;
+            break;
+        }
+    }
+    *used = (uint32_t)(c.bytestream - c.bytestream_start);
+    return acc;
+}
+
+static void bin_costs(void)
+{
+    static const char *const names[BIN_MODES] = {
+        "chain alone, shift by table", "chain alone, shift by cntlzw", "sig map, branch, cntlzw",
+        "sig map, branch-free, cntlzw", "sig map, branch, table (now)" };
+    enum { BINS = 4000000 };
+    xsdk_thread_move(2);
+    printf("CABAC bins alone on the recording's bytes, %d bins each (cycles a bin at 3.2 GHz):\n", BINS);
+    for (int m = 0; m < BIN_MODES; m++) {
+        uint32_t used;
+        bin_loop(m, recorded.start, 1 << 20, BINS / 10, &used);
+        const uint64_t t0 = now_us();
+        const uint32_t acc = bin_loop(m, recorded.start, 1 << 20, BINS, &used);
+        printf("  %-32s %6.1f cycles a bin  [%08x]\n", names[m], (double)(now_us() - t0) * 3200.0 / BINS,
+               (unsigned)acc);
+    }
+    printf("\n");
+    fflush(stdout);
+}
+
 /* A byte stored, then a load near it (the loops above): what CABAC's context updates may cost. */
 static void store_load_costs(void)
 {
@@ -1836,6 +2029,8 @@ int main(void)
             else if (loaded && strstr(devreturn_args(), "blocked"))
                 run_passes("AirPlay: the workers' time blocked on the picture before", blocked_passes,
                            (int)(sizeof blocked_passes / sizeof blocked_passes[0]));
+            else if (loaded && strstr(devreturn_args(), "bins"))
+                bin_costs();
             else if (loaded && strstr(devreturn_args(), "profile") && (store_load_costs(), true))
                 run_passes("AirPlay: where the workers' time and CABAC's go", profile_passes,
                            (int)(sizeof profile_passes / sizeof profile_passes[0]));
@@ -1864,6 +2059,30 @@ int main(void)
         }
         if (strstr(devreturn_args(), "order")) {
             run_passes("Slices: largest first", order_passes, (int)(sizeof order_passes / sizeof order_passes[0]));
+            printf("\ndecbench tune done\n");
+            fflush(stdout);
+            devreturn();
+            return 0;
+        }
+        if (strstr(devreturn_args(), "residual")) {
+            run_passes("MPEG-2: clearing blocks, and the transform with one multiply", mpeg2_residual_passes,
+                       (int)(sizeof mpeg2_residual_passes / sizeof mpeg2_residual_passes[0]));
+            printf("\ndecbench tune done\n");
+            fflush(stdout);
+            devreturn();
+            return 0;
+        }
+        if (strstr(devreturn_args(), "coefs")) {
+            run_passes("MPEG-2: an inter block's coefficients by a table", mpeg2_coef_passes,
+                       (int)(sizeof mpeg2_coef_passes / sizeof mpeg2_coef_passes[0]));
+            printf("\ndecbench tune done\n");
+            fflush(stdout);
+            devreturn();
+            return 0;
+        }
+        if (strstr(devreturn_args(), "reader")) {
+            run_passes("MPEG-2: the bit reader's position in a register", mpeg2_reader_passes,
+                       (int)(sizeof mpeg2_reader_passes / sizeof mpeg2_reader_passes[0]));
             printf("\ndecbench tune done\n");
             fflush(stdout);
             devreturn();
