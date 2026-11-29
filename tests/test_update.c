@@ -5,6 +5,7 @@
 #include "core/update.h"
 #include "test.h"
 
+#include <limits.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -24,7 +25,8 @@ void devchain(const char *path)
     chains++;
 }
 
-static char folder[512], ca[16384], other_ca[16384];
+/* folder: realpath's, PATH_MAX long (glibc's fortified realpath stops the program on a shorter buffer, 2026-11-29). */
+static char folder[PATH_MAX], ca[16384], other_ca[16384];
 static int port;
 
 static void read_text(const char *name, char *out, size_t size)

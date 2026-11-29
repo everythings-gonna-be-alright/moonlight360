@@ -22,8 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # stb draws the menus; mbedtls-xenon gives the updater its SHA-256. The other submodules aren't needed here.
-      - run: git submodule update --init --depth 1 third_party/stb third_party/mbedtls-xenon
+      # stb draws the menus and xsdk has the console's font for them; mbedtls-xenon gives the updater its SHA-256.
+      # The other submodules aren't needed here.
+      - run: git submodule update --init --depth 1 third_party/stb third_party/xsdk third_party/mbedtls-xenon
       - run: cd third_party/mbedtls-xenon && git submodule update --init --depth 1
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq zlib1g-dev libcurl4-openssl-dev
       - run: sh tests/run.sh

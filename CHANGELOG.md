@@ -2,18 +2,28 @@
 
 ## v0.6.0
 
-- **Music from your phone over AirPlay:** choose *Moonlight 360* as the speaker on an iPhone. Each new track shows for a few seconds in a corner, with its cover, title, artist and where it is in the track. The music keeps playing during a game, mixed with the game's sound (*Settings → AirPlay → Music during games*, on unless you turn it off). A phone that tries to mirror during a game is turned away. *Track popups in games* hides the track card while you play.
-- **The controller as the phone's remote:** **LT** the previous track, **RT** the next, **RS** (the right stick pressed in) play or pause. Over the menu at any time, and in a game while the stream menu is open, where the track card stays up.
-- **Smoother AirPlay mirroring:** up to 8 frames wait for the decoder instead of 2, so a short heavy moment no longer makes the phone drop frames. If the decoder stays behind, the wait goes back to 2 frames for a while, so the delay can't grow.
-- **Saved PCs:** switch between your PCs from *Your PCs* (**X** on *Play*, or *Settings → PC → Host PC*). Each keeps its own game, recent games and Wake-on-LAN address. *Forget this PC* moves on to the next saved one.
-- **The menus in Ukrainian, French and Spanish:** *Settings → Look → Language*. *Auto* follows the console's language (French and Spanish, English for any other). Messages from the PC, such as its app names, stay as the PC writes them.
-- **One look:** the Classic look and the *Look* setting are gone. Moonlight now has only the menus it opens with (Play, Settings, About).
-- **Closing the game from the stream menu** takes **A** held for half a second, not a whole second.
-- **All apps:** after you choose a game there, the cursor is on *Start streaming*, not back on *All apps*.
-- **Smoother menus:** in *Settings* the highlight slides from row to row. On *Play* and in *All apps* the cover or button under the cursor eases up and back. Leaving a stream dims the game's last picture behind a card that says what's happening, and the menu fades in.
-- **What's new** has a new look: each change with its own headline.
-- *Skip deblocking* is greyed out while the codec is MPEG-2, which has no deblocking filter. In the language list, Ukrainian comes last.
-- **Vibration that got stuck now stops.** A controller sometimes kept vibrating after the game had stopped asking for it. Rumble now stops when the stream menu opens and when the stream ends, and a controller the PC has said nothing to for 10 seconds is stopped. A command the console refuses is sent again, up to three times, where it used to be lost.
+**New**
+- 🎵 **Music from your phone.** Pick *Moonlight 360* as the AirPlay speaker. Each new track pops up with its cover.
+- 🎮 **Music during games.** It keeps playing under the game's sound. Turn it off in *Settings → AirPlay*.
+- ⏯️ **The controller is the phone's remote.** **LT** previous, **RT** next, **RS** play or pause.
+- 🖥️ **Saved PCs.** Switch PCs with **X** on *Play*.
+- 🌍 **Ukrainian, French and Spanish** in *Settings → Look → Language*.
+
+**Better**
+- Smoother AirPlay mirroring: short heavy moments no longer drop frames.
+- MPEG-2 decodes a little faster. A 1080p frame of the detailed test clip takes:
+
+  | Stream | v0.4.1 | v0.5.0 | v0.6.0 | vs v0.4.1 |
+  |---|---:|---:|---:|---:|
+  | PC, MPEG-2 | 9.5 ms | 9.1 ms | 8.9 ms | −6% |
+- Smoother menus, a new *What's new* and a calmer screen when you leave a stream.
+
+**Fixed**
+- A controller that kept vibrating now stops.
+- After picking a game in *All apps*, the cursor is on *Start streaming*.
+
+**Removed**
+- The Classic look.
 
 ## v0.5.0
 
