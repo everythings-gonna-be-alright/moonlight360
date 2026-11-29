@@ -115,6 +115,54 @@ static double audio_set_client_volume(void *cls)
     return 0.0;   /* full volume until the sender says otherwise */
 }
 
+static void audio_set_metadata(void *cls, const void *buffer, int length)
+{
+    if (hooks.metadata)
+        hooks.metadata((const uint8_t *)buffer, length);
+}
+
+static void audio_set_coverart(void *cls, const void *buffer, int length)
+{
+    if (hooks.coverart)
+        hooks.coverart((const uint8_t *)buffer, length);
+}
+
+static void audio_stop_coverart(void *cls)
+{
+    if (hooks.coverart)
+        hooks.coverart(NULL, 0);
+}
+
+static void audio_set_progress(void *cls, uint32_t *start, uint32_t *current, uint32_t *end)
+{
+    if (hooks.progress && start && current && end)
+        hooks.progress(*start, *current, *end);
+}
+
+static void audio_flush(void *cls)
+{
+    if (hooks.flush)
+        hooks.flush();
+}
+
+static void export_dacp_address(void *cls, const char *active_remote, const char *dacp_id, const char *address)
+{
+    if (hooks.remote && active_remote && dacp_id && address)
+        hooks.remote(address, dacp_id, active_remote);
+}
+
+static void photo(void *cls, const char *data, int length)
+{
+    if (hooks.photo)
+        hooks.photo((const uint8_t *)data, length);
+}
+
+static void video_stop(void *cls)
+{
+    if (hooks.photo_stop)   /* POST /stop: the sender stopped showing (photos here: no HLS) */
+        hooks.photo_stop();
+}
+
 static void log_callback(void *cls, int level, const char *message)
 {
     if (hooks.log)
@@ -123,9 +171,7 @@ static void log_callback(void *cls, int level, const char *message)
 
 /* What UxPlay calls but Moonlight 360 has no use for. */
 static void ignore(void *cls) {}
-static void ignore_buffer(void *cls, const void *buffer, int length) {}
 static void ignore_dacp(void *cls, const char *dacp_id, const char *active_remote) {}
-static void ignore_progress(void *cls, uint32_t *start, uint32_t *current, uint32_t *end) {}
 static void ignore_pin(void *cls, char *pin) {}
 static void ignore_register(void *cls, const char *device_id, const char *pk, const char *name) {}
 static bool check_register(void *cls, const char *pk) { return true; }
@@ -183,17 +229,17 @@ int airplay_server_start(const AirplayConfig *config, const AirplayHooks *h)
     cbs.conn_feedback = conn_feedback;
     cbs.audio_process = audio_process;
     cbs.video_process = video_process;
-    cbs.audio_flush = ignore;
+    cbs.audio_flush = audio_flush;
     cbs.video_flush = ignore;
     cbs.video_pause = ignore;
     cbs.video_resume = ignore;
     cbs.audio_set_client_volume = audio_set_client_volume;
     cbs.audio_set_volume = audio_set_volume;
     cbs.audio_get_format = audio_get_format;
-    cbs.audio_set_metadata = ignore_buffer;
-    cbs.audio_set_coverart = ignore_buffer;
-    cbs.audio_stop_coverart_rendering = ignore;
-    cbs.audio_set_progress = ignore_progress;
+    cbs.audio_set_metadata = audio_set_metadata;
+    cbs.audio_set_coverart = audio_set_coverart;
+    cbs.audio_stop_coverart_rendering = audio_stop_coverart;
+    cbs.audio_set_progress = audio_set_progress;
     cbs.audio_remote_control_id = ignore_dacp;
     cbs.report_client_request = report_client_request;
     cbs.display_pin = ignore_pin;
@@ -201,6 +247,8 @@ int airplay_server_start(const AirplayConfig *config, const AirplayHooks *h)
     cbs.check_register = check_register;
     cbs.passwd = no_password;
     cbs.export_dacp = ignore_dacp;
+    cbs.export_dacp_address = export_dacp_address;
+    cbs.photo = photo;
     cbs.video_reset = video_reset;
     cbs.video_set_codec_and_size = video_set_codec_and_size;
     cbs.mirror_video_running = mirror_video_running;
@@ -208,7 +256,7 @@ int airplay_server_start(const AirplayConfig *config, const AirplayHooks *h)
     cbs.on_video_play = ignore_play;
     cbs.on_video_scrub = ignore_float;
     cbs.on_video_rate = ignore_float;
-    cbs.on_video_stop = ignore;
+    cbs.on_video_stop = video_stop;
     cbs.on_video_playlist_remove = ignore_playlist;
     cbs.on_video_acquire_playback_info = ignore_playback;
     (void)ignore_reset;

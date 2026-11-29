@@ -34,6 +34,8 @@
 #include "ui/menu.h"
 #include "platform/netfix.h"
 #include "ui/overlay.h"
+#include "ui/nowplaying.h"
+#include "ui/photoview.h"
 #include "ui/typetext.h"
 #include "stream/render.h"
 #include "stream/session.h"
@@ -521,6 +523,59 @@ static void draw_status(uint32_t width, uint32_t height, const SessionView *view
                    NULL, busy);
 }
 
+/* Leaving a stream from its menu: the game's last picture stays and dims, and a card says what's happening while
+ * the session winds down (a moment, or a few seconds when the game is quit on the PC); then the menu fades in
+ * (menu_back_since). Instead of a cut to a black "Stopping" screen. */
+enum { CLOSE_DIM = 20, CLOSE_CARD = 18, MENU_BACK = 24 };
+static uint32_t closing_since;     /* the frame a stop was asked for from the stream menu (0: none) */
+static bool closing_quits;         /* the game is being quit on the PC (else only the stream ends) */
+static uint32_t menu_back_since;   /* the frame the menu came back after a stream (0: not just now) */
+
+static float ease_out_cubic(float t)
+{
+    t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+    return 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+}
+
+static void draw_closing(uint32_t width, uint32_t height, uint32_t target_width, uint32_t target_height,
+                         const char *app)
+{
+    const uint32_t age = gfx_frame() - closing_since;
+    if (!render_draw(target_width, target_height))
+        ui_draw_background(width, height);
+    ui_draw_veil(width, height, 0.86f * ease_out_cubic((float)age / CLOSE_DIM));
+
+    const float t = ease_out_cubic((float)((int)age - 4) / CLOSE_CARD);
+    if (t <= 0.0f)
+        return;
+    char title[160], sub[160], name[96];
+    gfx_fit_width(name, sizeof name, app && app[0] ? app : "", 1, 300);
+    if (closing_quits) {
+        snprintf(title, sizeof title, T("Closing %s"), name);
+        snprintf(sub, sizeof sub, "%s", T("The game closes on the PC"));
+    } else {
+        snprintf(title, sizeof title, "%s", T("Leaving the stream"));
+        snprintf(sub, sizeof sub, "%s", T("The game keeps running on the PC"));
+    }
+    int32_t tw = gfx_text_width(title, 1);
+    if (gfx_text_width(sub, 1) > tw)
+        tw = gfx_text_width(sub, 1);
+    const float w = (float)(28 + 44 + 20 + tw + 32), h = 92.0f;
+    const float cx = (float)width / 2.0f, cy = (float)height / 2.0f;
+    const float x = cx - w / 2.0f, y = cy - h / 2.0f;
+    const uint32_t a = (uint32_t)(t * 255.0f);
+#define CLOSE_FADED(c) ((((uint32_t)(((c) >> 24) * a / 255)) << 24) | ((c) & 0xFFFFFF))
+    gfx_scale_begin(0.94f + 0.06f * t, cx, cy);   /* settles in from a little smaller */
+    gfx_shadow(x, y + 10.0f, w, h, 24.0f, 36.0f, CLOSE_FADED(0x90000000));
+    gfx_rect(x, y, w, h, 24.0f, CLOSE_FADED(THEME_BORDER));
+    gfx_rect(x + 1.0f, y + 1.0f, w - 2.0f, h - 2.0f, 23.0f, CLOSE_FADED(0xF51C1C20));
+    gfx_spinner(x + 28.0f + 22.0f, cy, 16.0f, CLOSE_FADED(THEME_TEXT));
+    gfx_text((int32_t)(x + 28 + 44 + 20), (int32_t)(cy - 24), 1, CLOSE_FADED(THEME_TEXT), title);
+    gfx_text((int32_t)(x + 28 + 44 + 20), (int32_t)(cy + 2), 1, CLOSE_FADED(THEME_TEXT_2), sub);
+    gfx_scale_end();
+#undef CLOSE_FADED
+}
+
 /* The picture, or while it hasn't come the connecting screen. In the Fresh look the first picture doesn't cut in: the
  * connecting screen fades to the background (the picture under it, hidden), then the picture fades in, 0.6 s in all. */
 static void draw_picture(uint32_t width, uint32_t height, uint32_t target_width, uint32_t target_height,
@@ -859,6 +914,8 @@ int main(void)
         snprintf(model, sizeof model, "%.*s", (int)strcspn(apmodel + 8, " "), apmodel + 8);
         airplay_set_test_model(model);
     }
+    airplay_set_queue_max(arg_int(devreturn_args(), "apqueue", 0));   /* TEST: frames waiting to decode */
+    airplay_set_queue_limit(arg_int(devreturn_args(), "aplimit", 0));   /* TEST: ms that count as late */
     airplay_set_debug_buffer(arg_int(devreturn_args(), "apdebug", 0));   /* DEBUG: network apart from decoder */
     /* An automatic test, or "log=1" in the dev server's arguments, logs whatever the setting says. */
     log_forced = autotest.on || arg_int(devreturn_args(), "log", 0) != 0;
@@ -916,9 +973,11 @@ int main(void)
         SessionView view;
         session_get_view(&view);
         bool streaming = in_session && view.state == SESSION_STREAMING && !stopping;
-        /* AirPlay: the receiver is up whenever the menu is (the setting on); a phone that mirrors takes the TV. It
-         * stops for a Moonlight stream, which should have the network to itself. */
-        const bool want_airplay = config.airplay && !in_session && !autotest.on;
+        /* AirPlay: the receiver is up whenever the menu is (the setting on); a phone that mirrors takes the TV. For
+         * a Moonlight stream it stops, the stream having the network to itself, unless Music during games keeps it
+         * up for a phone's music: mixed into the game's sound, its mirroring refused. */
+        const bool want_airplay = config.airplay && !autotest.on && (!in_session || config.airplay_music_games);
+        airplay_set_video_allowed(!in_session);
         /* Automatic updates: one look a start, once the menu has been up a few seconds and the network with it.
          * The setting turned on later looks at once (menu.c). */
         if (update_on_start && !update_looked && !in_session && now_ms() - started_ms > 3000) {
@@ -954,7 +1013,13 @@ int main(void)
             airplay_stop();
             airplay_on = false;
         }
-        const bool mirroring = airplay_on && airplay_mirroring();
+        const bool mirroring = airplay_on && airplay_mirroring() && !in_session;
+        if (in_session && airplay_on && airplay_take_video_refused()) {
+            /* A phone started mirroring during the game: its picture can't be shown, and sent on it would take the
+             * game's network. Its session ends; the receiver stays up for music. */
+            printf("[I] airplay: a phone tried to mirror during the game: its session ended\n");
+            airplay_disconnect();
+        }
         /* A connected phone's sound needs the console's one audio output: the menu's sounds give it up. */
         const bool airplay_busy = airplay_on && airplay_connected();
         if (mirroring && !was_mirroring) {
@@ -1069,6 +1134,11 @@ int main(void)
             in_session = false;
             stopping = false;
             overlay_close();
+            if (closing_since) {   /* the closing card's picture goes; the menu fades in */
+                closing_since = 0;
+                render_clear();
+                menu_back_since = gfx_frame();
+            }
         }
 
         /* Normally the newest frame is taken now, before waiting for the refresh, and shows on the one after: up to
@@ -1097,7 +1167,7 @@ int main(void)
                 new_frame = times;
                 shown_frames++;
             }
-        } else if (!streaming && was_streaming) {
+        } else if (!streaming && was_streaming && !closing_since) {   /* closing keeps the last picture */
             render_clear();
         }
         if (streaming && !was_streaming && view.app_id > 0) {   /* streaming: the app goes to the front of Recent */
@@ -1158,6 +1228,9 @@ int main(void)
             draw_picture(width, height, target_width, target_height, &config);
             draw_hud(shown_frames, &config, NULL);
             overlay_draw(width, height, config.app, config.stats_mode);
+            if (airplay_on)
+                nowplaying_draw_popup(true, config.airplay_track_popups || overlay_is_open(),
+                                      overlay_is_open());   /* a phone's next track; held up under the stream menu */
         } else if (mirroring) {
             draw_mirror(width, height, target_width, target_height);
             /* The streaming HUD, for the phone's stream: its picture size and the frame rate offered to it. */
@@ -1168,10 +1241,23 @@ int main(void)
             shown.height = air.height;
             shown.fps = config.airplay_fps == 30 ? 30 : 60;
             draw_hud(shown_frames, &shown, &air);
+        } else if (in_session && closing_since) {
+            draw_closing(width, height, target_width, target_height, config.app);
         } else if (in_session) {
             draw_status(width, height, &view, &config, stopping);
+        } else if (airplay_on && photoview_shown()) {
+            photoview_draw(width, height);   /* a photo from the phone, over the menu */
         } else {
             menu_draw(width, height);
+            if (airplay_on)
+                nowplaying_draw_popup(false, true, false);   /* a phone's music: its new track, for a moment */
+            if (menu_back_since) {   /* back from a stream: the menu fades in over the dimmed picture's dark */
+                const uint32_t age = gfx_frame() - menu_back_since;
+                if (age < MENU_BACK)
+                    ui_draw_veil(width, height, 0.9f * (1.0f - ease_out_cubic((float)age / MENU_BACK)));
+                else
+                    menu_back_since = 0;
+            }
         }
         gfx_flush();
         xsdk_gpu_resolve(address, target_width, target_height, CLEAR_ARGB);
@@ -1197,6 +1283,8 @@ int main(void)
             combo_held_since = 0;
         } else if (streaming && overlay_is_open()) {
             input_set_forward(INPUT_FORWARD_NEUTRAL);
+            if (airplay_on)
+                nowplaying_controls(&input);   /* the phone's music: LT, RT and RS while the stream menu is up */
             switch (overlay_update(&input, &config.stats_mode)) {
             case OVERLAY_STATS:
                 config_save(CONFIG_PATH, &config);
@@ -1216,11 +1304,15 @@ int main(void)
                 session_request_stop(false);
                 stopping = true;
                 stopped_by_user = true;
+                closing_since = gfx_frame();
+                closing_quits = false;
                 break;
             case OVERLAY_QUIT_APP:
                 session_request_stop(true);
                 stopping = true;
                 stopped_by_user = true;
+                closing_since = gfx_frame();
+                closing_quits = true;
                 break;
             default:
                 break;
@@ -1270,8 +1362,12 @@ int main(void)
                 config.stats_mode = (config.stats_mode + 1) % STATS_MODES;
                 config_save(CONFIG_PATH, &config);
             }
+        } else if (airplay_on && photoview_shown()) {
+            photoview_update(&input);   /* B: the photo goes, the menu's back */
         } else {
             apply_logging(&config);   /* the menu may have just switched it */
+            if (airplay_on)
+                nowplaying_controls(&input);   /* the phone's music: LT previous, RT next, RS play or pause */
             /* The menus' sounds have the audio output while no session runs (and the setting is on), and no phone
              * is connected over AirPlay. */
             if (config.ui_sounds && !autotest.on && !airplay_busy)
@@ -1294,10 +1390,11 @@ int main(void)
                 apps_stop_covers();   /* the stream should have the Wi-Fi to itself */
                 update_cancel();
                 discover_stop();
-                if (airplay_on) {
+                if (airplay_on && !config.airplay_music_games) {
                     airplay_stop();
                     airplay_on = false;
                 }
+                airplay_set_video_allowed(false);   /* from now: the decoder is the game's */
                 session_start(&config);
                 in_session = true;
                 stopping = false;

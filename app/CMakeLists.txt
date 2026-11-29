@@ -94,9 +94,9 @@ add_executable(moonlight360
   src/stream/session.c src/stream/video.c src/stream/render.c src/stream/audio.c src/stream/input.c src/stream/rumble.c
   # menus and the overlay, and what they draw with
   src/ui/gfx.c src/ui/theme.c src/ui/icons.c src/ui/image.c src/ui/coverart.c src/ui/moon.c src/ui/ui.c
-  src/ui/overlay.c src/ui/menu.c src/ui/typetext.c src/ui/uisound.c
+  src/ui/overlay.c src/ui/menu.c src/ui/typetext.c src/ui/uisound.c src/ui/nowplaying.c src/ui/photoview.c
   # the AirPlay receiver's app side (the protocol library is airplay_uxplay, above)
-  src/airplay/airplay.c)
+  src/airplay/airplay.c src/airplay/dacp.c)
 set_target_properties(moonlight360 PROPERTIES C_STANDARD 17 C_EXTENSIONS ON)
 target_compile_options(moonlight360 PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter)
 target_include_directories(moonlight360 PRIVATE src "${FFMPEG_PREFIX}/include"

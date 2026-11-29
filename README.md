@@ -19,7 +19,7 @@ open-source [xsdk](https://github.com/xenosworks/xsdk): no Microsoft XDK involve
 - 🏆 **MPEG-2 streaming:** the format the Xbox 360 decodes best. 1080p at 60 fps with the best performance and
   picture. H.264 too.
 - 📺 **True 1080p60** on a 1080p TV, not 720p scaled up.
-- 📱 **AirPlay:** mirror an iPhone, iPad or Mac to the TV.
+- 📱 **AirPlay:** mirror an iPhone, iPad or Mac to the TV, or play your phone's music through it, even during a game.
 - ⚡ **Low latency:** about 40 ms from PC to TV, and an estimate for the settings you pick.
 - 🖱️ **Mouse and keyboard** from the controller, for the PC's desktop and launchers.
 - 🔎 **Finds your PC** on the network, wakes it (Wake-on-LAN), shows game covers and your recent games.
@@ -133,6 +133,18 @@ choose **Moonlight 360**. **B** on the controller stops it.
 - **1440** (the default): fewer pixels, so 60 fps mostly holds.
 - **1920:** full 1080p. Use it with 30 fps.
 - **720:** the lightest.
+
+### 🎵 Music from your phone
+
+Choose **Moonlight 360** as the speaker on the phone (Control Center, the AirPlay button on the music player). Each
+new track shows for a few seconds in a corner, with its cover. The music keeps playing during a game, mixed with the
+game's sound (*Settings → AirPlay → Music during games*). Mirroring waits until the game ends.
+
+The controller is the phone's remote: **LT** the previous track, **RT** the next, **RS** (the right stick pressed in)
+play or pause. In a game they work while the stream menu is open.
+
+On Wi-Fi the music adds many small packets to the game's stream. If it stutters, use a cable or turn *Music during
+games* off.
 
 ## 🛠️ Building
 

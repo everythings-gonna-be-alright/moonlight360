@@ -53,3 +53,27 @@ uint8_t *image_decode_fit(const uint8_t *data, size_t size, int width, int heigh
     stbi_image_free(pixels);
     return out;
 }
+
+uint8_t *image_decode_within(const uint8_t *data, size_t size, int max_width, int max_height, int *width, int *height)
+{
+    int w, h, channels;
+    uint8_t *pixels = stbi_load_from_memory(data, (int)size, &w, &h, &channels, 4);
+    if (!pixels)
+        return NULL;
+    /* Its own shape, no bigger than the box: all of it shows. */
+    float k = 1.0f;
+    if ((float)w * k > (float)max_width)
+        k = (float)max_width / (float)w;
+    if ((float)h * k > (float)max_height)
+        k = (float)max_height / (float)h;
+    const int dw = (int)((float)w * k + 0.5f) > 0 ? (int)((float)w * k + 0.5f) : 1;
+    const int dh = (int)((float)h * k + 0.5f) > 0 ? (int)((float)h * k + 0.5f) : 1;
+    uint8_t *out = malloc((size_t)dw * dh * 4);
+    if (out) {
+        fit(pixels, w, h, out, dw, dh);
+        *width = dw;
+        *height = dh;
+    }
+    stbi_image_free(pixels);
+    return out;
+}

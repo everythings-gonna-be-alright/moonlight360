@@ -114,12 +114,6 @@
   "es": "1920 a 60 fps es más de lo que la consola puede decodificar cuando se mueve mucho en la pantalla del teléfono: la imagen da tirones y se queda por detrás del teléfono. Para una duplicación fluida elige 30 fps, o el tamaño 1440 o 720."
  },
  {
-  "en": "A controller that kept vibrating now stops: when the stream menu opens, when the stream ends, and after 10 seconds without a word about it from the PC.",
-  "uk": "Контролер, що не переставав вібрувати, тепер зупиняється: коли відкривається меню трансляції, коли трансляція закінчується і через 10 секунд без жодного сигналу про вібрацію від ПК.",
-  "fr": "Une manette qui continuait de vibrer s'arrête désormais: à l'ouverture du menu du stream, à la fin du stream, et après 10 secondes sans nouvelles du PC à ce sujet.",
-  "es": "Un mando que no dejaba de vibrar ahora se para: al abrir el menú de transmisión, al terminar la transmisión y tras 10 segundos sin noticias del PC al respecto."
- },
- {
   "en": "A firewall on the PC may block the stream's ports (UDP 47998-48010). Try again. If it keeps failing, restart Sunshine.",
   "uk": "Брандмауер на ПК може блокувати порти трансляції (UDP 47998-48010). Спробуйте ще раз. Якщо не допоможе, перезапустіть Sunshine.",
   "fr": "Un pare-feu sur le PC bloque peut-être les ports du stream (UDP 47998-48010). Réessayez. Si l'échec persiste, redémarrez Sunshine.",
@@ -166,12 +160,6 @@
   "uk": "Додатково",
   "fr": "Avancé",
   "es": "Avanzado"
- },
- {
-  "en": "After you choose a game in All apps, the cursor is on Start streaming.",
-  "uk": "Після вибору гри в «Усі програми» курсор стоїть на «Почати трансляцію».",
-  "fr": "Après avoir choisi un jeu dans Toutes les applis, le curseur est sur Lancer le streaming.",
-  "es": "Después de elegir un juego en Todas las apps, el cursor queda en Iniciar transmisión."
  },
  {
   "en": "AirPlay",
@@ -388,6 +376,12 @@
   "uk": "Закриття \"%s\" на ПК...",
   "fr": "Fermeture de \"%s\" sur le PC...",
   "es": "Cerrando \"%s\" en el PC..."
+ },
+ {
+  "en": "Closing %s",
+  "uk": "Закриваємо %s",
+  "fr": "Fermeture de %s",
+  "es": "Cerrando %s"
  },
  {
   "en": "Closing the app running on the PC...",
@@ -828,6 +822,12 @@
   "es": "Salir de la transmisión"
  },
  {
+  "en": "Leaving the stream",
+  "uk": "Виходимо з трансляції",
+  "fr": "Sortie du stream",
+  "es": "Saliendo de la transmisión"
+ },
+ {
   "en": "Loading keys...",
   "uk": "Завантаження ключів...",
   "fr": "Chargement des clés...",
@@ -892,6 +892,12 @@
   "uk": "АВТОРИ",
   "fr": "CRÉÉ PAR",
   "es": "CREADO POR"
+ },
+ {
+  "en": "MPEG-2 has no deblocking filter, so there is nothing to skip. Choose H.264 as the codec to use this.",
+  "uk": "У MPEG-2 немає фільтра деблокінгу, тож пропускати нічого. Щоб скористатися цим, оберіть кодек H.264.",
+  "fr": "Le MPEG-2 n'a pas de filtre de déblocage, il n'y a donc rien à sauter. Choisissez le codec H.264 pour l'utiliser.",
+  "es": "MPEG-2 no tiene filtro de desbloqueo, así que no hay nada que saltar. Elige el códec H.264 para usarlo."
  },
  {
   "en": "MPEG-2 is the best the console does: far lighter for it to decode than H.264, so 1080p at 60 fps keeps up with the best picture. The PC must run a recent Sunshine with mpeg2_mode = 2. Any other host sends H.264.",
@@ -978,6 +984,30 @@
   "es": "Ratón activado"
  },
  {
+  "en": "Music during games",
+  "uk": "Музика під час гри",
+  "fr": "Musique pendant les jeux",
+  "es": "Música durante las partidas"
+ },
+ {
+  "en": "Music from your phone keeps playing during a game, mixed with the game's sound. Mirroring works again once the game ends.",
+  "uk": "Музика з телефона грає й під час гри, змішана зі звуком гри. Дублювання екрана знову працює, щойно гра закінчиться.",
+  "fr": "La musique de votre téléphone continue pendant une partie, mêlée au son du jeu. La recopie d'écran remarche une fois la partie finie.",
+  "es": "La música del teléfono sigue sonando durante una partida, mezclada con el sonido del juego. La duplicación de pantalla vuelve a funcionar al terminar la partida."
+ },
+ {
+  "en": "Music from your phone: choose Moonlight 360 as the speaker. It plays on during games, and LT, RT and RS control it.",
+  "uk": "Музика з телефона: оберіть Moonlight 360 як динамік. Вона грає й під час гри, а LT, RT і RS керують нею.",
+  "fr": "La musique du téléphone: choisissez Moonlight 360 comme haut-parleur. Elle continue pendant les jeux, pilotée par LT, RT et RS.",
+  "es": "Música del teléfono: elige Moonlight 360 como altavoz. Sigue durante las partidas y LT, RT y RS la controlan."
+ },
+ {
+  "en": "NOW PLAYING",
+  "uk": "ЗАРАЗ ГРАЄ",
+  "fr": "EN LECTURE",
+  "es": "SONANDO AHORA"
+ },
+ {
   "en": "Name",
   "uk": "Ім'я",
   "fr": "Nom",
@@ -1000,6 +1030,12 @@
   "uk": "Мережеві пакети й тестові перемикачі. Краще не змінювати, якщо все працює.",
   "fr": "Paquets réseau et options de test. Mieux vaut ne pas y toucher, sauf en cas de problème.",
   "es": "Paquetes de red e interruptores de prueba. Mejor dejarlos como están salvo que algo falle."
+ },
+ {
+  "en": "Next",
+  "uk": "Далі",
+  "fr": "Suivant",
+  "es": "Siguiente"
  },
  {
   "en": "No PC answered. Is Sunshine running on the PC, on the same network as the console? Y searches again.",
@@ -1084,6 +1120,12 @@
   "uk": "Через Wi-Fi тримайтеся 25 Mbps або менше: Wi-Fi консолі пропускає приблизно стільки, а понад це кадри губляться й зображення смикається. Мережевий кабель витримує більше.",
   "fr": "Sur le Wi-Fi, restez à 25 Mbps ou moins: c'est à peu près ce que le Wi-Fi de la console transporte, et au-delà des images se perdent et l'image saccade. Un câble réseau en supporte plus.",
   "es": "Con Wi-Fi no pases de 25 Mbps: el Wi-Fi de la consola da más o menos para eso, y por encima se pierden fotogramas y la imagen da tirones. Un cable de red admite más."
+ },
+ {
+  "en": "On Wi-Fi the phone's music adds many small packets to the game's stream. If the stream stutters, use a network cable or turn this off.",
+  "uk": "Через Wi-Fi музика з телефона додає до потоку гри багато дрібних пакетів. Якщо потік смикається, під'єднайте мережевий кабель або вимкніть це.",
+  "fr": "En Wi-Fi, la musique du téléphone ajoute beaucoup de petits paquets au stream du jeu. Si le stream saccade, utilisez un câble réseau ou désactivez cette option.",
+  "es": "Por Wi-Fi, la música del teléfono añade muchos paquetes pequeños a la transmisión del juego. Si la transmisión va a tirones, usa un cable de red o desactiva esta opción."
  },
  {
   "en": "On Wi-Fi the stream gets 20 ms packets whatever is set here: shorter ones make the console's Wi-Fi adapter stop receiving until a reboot.",
@@ -1194,6 +1236,18 @@
   "es": "Teléfono"
  },
  {
+  "en": "Photo from %s",
+  "uk": "Фото з %s",
+  "fr": "Photo de %s",
+  "es": "Foto de %s"
+ },
+ {
+  "en": "Photo from your phone",
+  "uk": "Фото з вашого телефона",
+  "fr": "Photo de votre téléphone",
+  "es": "Foto de tu teléfono"
+ },
+ {
   "en": "Pick one from the PC's list: App, on this tab.",
   "uk": "Оберіть програму зі списку ПК: «Програма» на цій вкладці.",
   "fr": "Choisissez-en une dans la liste du PC: Appli, dans cet onglet.",
@@ -1242,6 +1296,12 @@
   "es": "Jugar · Ajustes"
  },
  {
+  "en": "Play/Pause",
+  "uk": "Пуск/Пауза",
+  "fr": "Lecture/Pause",
+  "es": "Reproducir/Pausa"
+ },
+ {
   "en": "Pointer speed",
   "uk": "Швидкість вказівника",
   "fr": "Vitesse du pointeur",
@@ -1252,6 +1312,12 @@
   "uk": "Натиснути клавішу на ПК",
   "fr": "Appuyer sur une touche du PC",
   "es": "Pulsar una tecla en el PC"
+ },
+ {
+  "en": "Previous",
+  "uk": "Назад",
+  "fr": "Précédent",
+  "es": "Anterior"
  },
  {
   "en": "Quality",
@@ -1372,6 +1438,12 @@
   "uk": "Вібрація",
   "fr": "Vibrations",
   "es": "Vibración"
+ },
+ {
+  "en": "Rumble that won't stop: a controller now stops vibrating when the stream menu opens, when the stream ends, or after 10 quiet seconds.",
+  "uk": "Вібрація, що не вщухала: контролер тепер перестає вібрувати, коли відкривається меню трансляції, коли вона закінчується або за 10 тихих секунд.",
+  "fr": "Vibrations sans fin: une manette s'arrête de vibrer quand le menu du stream s'ouvre, quand le stream se termine ou après 10 secondes de silence.",
+  "es": "Vibración sin fin: un mando deja de vibrar al abrir el menú de la transmisión, al terminarla o tras 10 segundos de silencio."
  },
  {
   "en": "Running",
@@ -1498,6 +1570,12 @@
   "uk": "Малий",
   "fr": "Petit",
   "es": "Pequeño"
+ },
+ {
+  "en": "Smoother mirroring: a short heavy moment no longer makes the phone drop frames.",
+  "uk": "Плавніше дублювання: короткий важкий момент більше не змушує телефон пропускати кадри.",
+  "fr": "Recopie plus fluide: un court moment chargé ne fait plus sauter d'images au téléphone.",
+  "es": "Duplicación más fluida: un momento breve y pesado ya no hace que el teléfono pierda fotogramas."
  },
  {
   "en": "Soft clicks as you move around the menus. They stop while a stream plays.",
@@ -1752,6 +1830,12 @@
   "es": "La frecuencia de imagen que se pide al teléfono. 30 fps alivia la decodificación de la consola."
  },
  {
+  "en": "The game closes on the PC",
+  "uk": "Гра закривається на ПК",
+  "fr": "Le jeu se ferme sur le PC",
+  "es": "El juego se cierra en el PC"
+ },
+ {
   "en": "The game keeps running on the PC",
   "uk": "Гра продовжує працювати на ПК",
   "fr": "Le jeu continue de tourner sur le PC",
@@ -1768,12 +1852,6 @@
   "uk": "Хост не має жодної програми.",
   "fr": "L'hôte ne propose aucune appli.",
   "es": "El anfitrión no tiene apps."
- },
- {
-  "en": "The menus in Ukrainian, French and Spanish (Settings, Look, Language).",
-  "uk": "Меню українською, французькою та іспанською (Налаштування, Вигляд, Мова).",
-  "fr": "Les menus en ukrainien, français et espagnol (Paramètres, Apparence, Langue).",
-  "es": "Los menús en ucraniano, francés y español (Ajustes, Aspecto, Idioma)."
  },
  {
   "en": "The menus' accent colour: the selection, buttons, switches and the logo.",
@@ -1818,6 +1896,12 @@
   "es": "Tema"
  },
  {
+  "en": "Three new languages: the menus in Ukrainian, French and Spanish (Settings, Look, Language).",
+  "uk": "Три нові мови: меню українською, французькою та іспанською (Налаштування, Вигляд, Мова).",
+  "fr": "Trois nouvelles langues: les menus en ukrainien, français et espagnol (Paramètres, Apparence, Langue).",
+  "es": "Tres idiomas nuevos: los menús en ucraniano, francés y español (Ajustes, Aspecto, Idioma)."
+ },
+ {
   "en": "Toggle",
   "uk": "Перемкнути",
   "fr": "Basculer",
@@ -1834,6 +1918,12 @@
   "uk": "Угорі праворуч",
   "fr": "Haut droite",
   "es": "Arriba der."
+ },
+ {
+  "en": "Track popups in games",
+  "uk": "Сповіщення про трек у грі",
+  "fr": "Titres en cours de jeu",
+  "es": "Avisos de pista en partidas"
  },
  {
   "en": "Try again",
@@ -1986,16 +2076,22 @@
   "es": "Lo que mantienes pulsado un segundo durante la transmisión para abrir el menú de transmisión. El juego también recibe la pulsación: elige uno que no use mucho."
  },
  {
-  "en": "What's new in %s",
-  "uk": "Що нового у %s",
-  "fr": "Nouveautés de %s",
-  "es": "Novedades de %s"
+  "en": "What's new",
+  "uk": "Що нового",
+  "fr": "Nouveautés",
+  "es": "Novedades"
  },
  {
   "en": "When Moonlight opens, it reconnects to the last app straight away, as Start streaming does.",
   "uk": "Під час запуску Moonlight одразу перепідключається до останньої програми, як «Почати трансляцію».",
   "fr": "À l'ouverture de Moonlight, se reconnecte tout de suite à la dernière appli, comme Lancer le streaming.",
   "es": "Al abrir Moonlight, reconecta enseguida con la última app, como hace Iniciar transmisión."
+ },
+ {
+  "en": "When your phone moves to the next track during a game, its title and cover show in a corner for a few seconds. Off: only in the menu.",
+  "uk": "Коли телефон переходить до наступного треку під час гри, його назва й обкладинка на кілька секунд з'являються в кутку. Вимкнено: лише в меню.",
+  "fr": "Quand le téléphone passe au morceau suivant pendant une partie, son titre et sa pochette s'affichent quelques secondes dans un coin. Désactivé: seulement dans le menu.",
+  "es": "Cuando el teléfono pasa a la siguiente pista durante una partida, su título y su portada aparecen unos segundos en una esquina. Desactivado: solo en el menú."
  },
  {
   "en": "Where the game's sound plays, the menus' clicks, and how the sound travels from the PC.",

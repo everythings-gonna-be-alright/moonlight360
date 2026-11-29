@@ -1,3 +1,4 @@
+#include <unistd.h>
 /*
  * Draws the app's menus on a PC, into PNG files, from the same menu.c, ui.c, overlay.c and gfx.c the console runs.
  * The GPU calls are stood in for by a software rasteriser that does what shape.frag and xsdk's text do: rounded
@@ -264,6 +265,7 @@ void discover_get(int i, char *address, size_t address_size, char *name, size_t 
 void discover_stop(void) {}
 /* AirPlay's receiver, as it shows once it's up (preview_airplay_state for the other states). */
 #include "airplay/airplay.h"
+#include "ui/nowplaying.h"
 static AirplayState preview_airplay_state = AIRPLAY_READY;
 static const char *preview_airplay_model = "iPhone17,1";
 void airplay_get_view(AirplayView *v)
@@ -277,6 +279,44 @@ void airplay_get_view(AirplayView *v)
         snprintf(v->model, sizeof v->model, "%s", preview_airplay_model);
     }
 }
+/* A phone's music, for the Now playing card (menu_preview <dir> nowplaying). */
+static bool preview_music_on, preview_music_cover = true;
+void airplay_get_music(AirplayMusic *m)
+{
+    memset(m, 0, sizeof *m);
+    m->on = preview_music_on;
+    m->playing = true;
+    snprintf(m->title, sizeof m->title, "Together (feat. Nikki Nair, Jessy Lanza & Prentiss)");
+    snprintf(m->artist, sizeof m->artist, "The Avalanches");
+    snprintf(m->album, sizeof m->album, "We Will Always Love You");
+    snprintf(m->sender, sizeof m->sender, "Rock&Roll");
+    m->track = 1;
+    m->cover_number = preview_music_cover ? 1 : 2;
+    m->has_cover = preview_music_cover;
+    m->position_s = 74.0f;
+    m->duration_s = 221.0f;
+}
+uint8_t *airplay_copy_cover(unsigned *number, size_t *size)
+{
+    *number = preview_music_cover ? 1 : 2;
+    *size = 0;
+    if (!preview_music_cover)
+        return NULL;
+    FILE *f = fopen("dev/menu_preview/covers/cyberpunk.jpg", "rb");
+    if (!f)
+        return NULL;
+    static uint8_t data[1 << 20];
+    *size = fread(data, 1, sizeof data, f);
+    fclose(f);
+    uint8_t *copy = malloc(*size);
+    if (copy)
+        memcpy(copy, data, *size);
+    return copy;
+}
+/* The phone's remote: known, so the card shows its controls. */
+#include "airplay/dacp.h"
+bool dacp_available(void) { return true; }
+void dacp_send(DacpCommand command) { (void)command; }
 size_t logbuf_recent(char *out, size_t size)
 {
     return (size_t)snprintf(out, size, "%s",
@@ -409,6 +449,13 @@ static void write_png(const char *path)
     free(raw);
     free(z);
     printf("wrote %s\n", path);
+}
+
+static void write_png_named(const char *dir, const char *name)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s.png", dir, name);
+    write_png(path);
 }
 
 static void clear(void)
@@ -1392,6 +1439,61 @@ int main(int argc, char **argv)
     if (argc > 2 && !strcmp(argv[2], "fresh")) {
         fresh_shots(dir);
         notice_shots(dir);
+        return 0;
+    }
+    if (argc > 2 && !strcmp(argv[2], "nowplaying")) {
+        /* The Now playing card: over Play (as it settles in, and held), over a game, and with no cover. */
+        static Config c = { .host = "192.168.1.100", .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 30000,
+                            .decode = true, .draw = true, .app_id = 3, .show_recent = true, .airplay = true,
+                            .airplay_name = "Moonlight 360", .airplay_height = 1080, .airplay_fps = 60,
+                            .recent_id = { 3, 6, 4, 5 },
+                            .recent_name = { "Red Dead Redemption 2", "Cyberpunk 2077", "Grand Theft Auto VI",
+                                             "Forza Horizon 6" } };
+        snprintf(c.app, sizeof c.app, "Red Dead Redemption 2");
+        menu_open(&c, "moonlight.ini");
+        preview_airplay_state = AIRPLAY_CONNECTED;
+        for (int f = 0; f < 200; f++) {   /* past the startup and the connected badge */
+            clear();
+            gfx_frame_begin(W, H);
+            menu_draw(W, H);
+        }
+        preview_music_on = true;
+        for (int f = 0; f < 90; f++) {
+            clear();
+            gfx_frame_begin(W, H);
+            menu_draw(W, H);
+            nowplaying_draw_popup(false, true, false);
+            if (f == 10 || f == 89) {
+                char path[512];
+                snprintf(path, sizeof path, "%s/nowplaying-menu%s.png", dir, f == 10 ? "-in" : "");
+                write_png(path);
+            }
+            usleep(5000);   /* the cover's decoding thread */
+        }
+        preview_music_on = false;
+        clear();
+        gfx_frame_begin(W, H);
+        nowplaying_draw_popup(true, true, false);   /* forgets the track: the next shows again */
+        preview_music_on = true;
+        for (int f = 0; f < 60; f++) {
+            fake_game();
+            gfx_frame_begin(W, H);
+            nowplaying_draw_popup(true, true, false);
+            usleep(5000);
+        }
+        write_png_named(dir, "nowplaying-game");
+        preview_music_cover = false;
+        preview_music_on = false;
+        fake_game();
+        gfx_frame_begin(W, H);
+        nowplaying_draw_popup(true, true, false);
+        preview_music_on = true;
+        for (int f = 0; f < 60; f++) {
+            fake_game();
+            gfx_frame_begin(W, H);
+            nowplaying_draw_popup(true, true, false);
+        }
+        write_png_named(dir, "nowplaying-nocover");
         return 0;
     }
     if (argc > 2 && !strcmp(argv[2], "notices")) {

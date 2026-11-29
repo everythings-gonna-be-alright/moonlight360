@@ -2,6 +2,7 @@
 
 #include <arpa/inet.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +13,7 @@
 #include <Limelight.h>
 
 #include "airplay/airplay_server.h"
+#include "airplay/dacp.h"
 #include "stream/audio.h"
 #include "stream/render.h"
 #include "stream/video.h"
@@ -49,11 +51,35 @@ typedef struct Packet {
 static pthread_mutex_t queue_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t queue_cond = PTHREAD_COND_INITIALIZER;
 
-/* At most QUEUE_MAX frames wait to be decoded; beyond that the sender's thread waits too and stops reading the
- * connection, and the phone slows down. More waiting frames only help while the decoder has speed to spare: when it
- * is slower than the phone (1920x884 landscape, about 30 fps) they stay full and add their length to the delay
- * (8 of them at 30 fps: some 300 ms, 2026-11-25). */
-enum { QUEUE_MAX = 2 };
+/* At most QUEUE_DEEP frames wait to be decoded. Beyond that the sender's thread waits too and stops reading the
+ * connection, and the phone drops frames (its log counts them as SinkODrops). With only 2 waiting, every slow frame
+ * did that: 31-38 fps in 1920x884 landscape. With 8, short heavy stretches no longer reach the phone: 40-49 fps
+ * (2026-11-29). 16 and 32 only added delay (up to 0.9 and 1.2 s): the decoder, not the queue, sets the pace. */
+enum { QUEUE_DEEP = 8, QUEUE_MAX = 2 };
+static int queue_asked = QUEUE_DEEP;   /* the depth asked for (TEST: "apqueue=N" in the dev server's arguments) */
+static int queue_max = QUEUE_DEEP;     /* this session's: QUEUE_MAX while the delay is too long */
+/* The limit on the deeper queue: frames that waited longer than QUEUE_DELAY_LIMIT_US to be decoded, one after
+ * another for QUEUE_DELAY_HOLD_US, mean the decoder is slower than the phone and the delay would only grow. The
+ * queue then goes back to QUEUE_MAX (the frames waiting drain and the delay comes back down) and tries the deeper
+ * one again after QUEUE_RETRY_US. Each time it has to fall back again, the wait doubles, up to QUEUE_RETRY_MAX_US:
+ * a heavy scene costs some seconds, a session that is heavy all through a short delay now and then. */
+enum {
+    QUEUE_DELAY_LIMIT_US = 150000, QUEUE_DELAY_HOLD_US = 2000000,
+    QUEUE_RETRY_US = 10000000, QUEUE_RETRY_MAX_US = 80000000
+};
+static uint64_t queue_late_since_us, queue_retry_at_us, queue_retry_wait_us = QUEUE_RETRY_US;
+static uint64_t queue_delay_limit_us = QUEUE_DELAY_LIMIT_US;
+
+/* TEST ("aplimit=600"): the wait that counts as late, in ms (0: QUEUE_DELAY_LIMIT_US). */
+void airplay_set_queue_limit(int ms)
+{
+    queue_delay_limit_us = ms > 0 ? (uint64_t)ms * 1000 : QUEUE_DELAY_LIMIT_US;
+}
+
+void airplay_set_queue_max(int frames)
+{
+    queue_asked = queue_max = frames > 0 ? frames : QUEUE_DEEP;
+}
 
 /* DEBUG (dev server's "apdebug=N", ms): network and decoder apart, to tell which one makes the picture uneven.
  * Every packet is read at once and kept (no pushback, up to DEBUG_QUEUE_MAX), decoded only once it has waited N
@@ -156,6 +182,9 @@ static void queue_clear_locked(void)
     }
     queue_tail = NULL;
     queue_count = 0;
+    queue_max = queue_asked;   /* mirroring stopped: the next session starts with the deeper queue */
+    queue_late_since_us = queue_retry_at_us = 0;
+    queue_retry_wait_us = QUEUE_RETRY_US;
     pthread_cond_broadcast(&queue_space);
 }
 
@@ -174,8 +203,34 @@ static uint64_t map_time_locked(uint64_t ntp_us, uint64_t arrived_us)
     return (uint64_t)((int64_t)ntp_us + clock_map.base);
 }
 
+/* Music (on_metadata and the rest, below): what's playing, kept for the Now playing screen. */
+enum { COVER_MAX_BYTES = 4 << 20, RTP_RATE = 44100, TRACK_PARTS_US = 1500000, PROGRESS_WITH_NAME_US = 400000,
+       LATE_PROGRESS_US = 2000000 };
+static pthread_mutex_t music_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct {
+    char title[128], artist[128], album[128];
+    unsigned track;           /* counts title or artist changes: a new track */
+    uint8_t *cover;           /* JPEG or PNG bytes, or NULL */
+    size_t cover_size;
+    unsigned cover_number;    /* counts covers: the drawing thread decodes a new one */
+    uint64_t cover_us;        /* when it came */
+    uint32_t start, current, end;
+    uint64_t progress_us;     /* when start, current and end came */
+    bool have_progress;
+    uint32_t last_track_start;   /* the previous track's start, at a new name: its late place isn't the new one's */
+    uint64_t track_us;           /* when the new name came */
+    uint64_t audio_us;        /* the last sound packet: none for a while is a pause */
+    int ct;                   /* the sound's type: 8 is mirroring's AAC-ELD, music is ALAC (2) or AAC (4) */
+} music;
+static atomic_bool video_allowed = true;
+static atomic_bool video_refused;
+
 static void on_video(const uint8_t *data, int length, uint64_t ntp_us)
 {
+    if (!atomic_load(&video_allowed)) {   /* a game is streaming: its decoder and the network are the game's */
+        atomic_store(&video_refused, true);
+        return;
+    }
     Packet *packet = malloc(sizeof *packet + (size_t)length + AV_INPUT_BUFFER_PADDING_SIZE);   /* padded: the parser */
     if (!packet) {
         printf("[E] airplay: no memory for a %d-byte frame\n", length);
@@ -191,7 +246,7 @@ static void on_video(const uint8_t *data, int length, uint64_t ntp_us)
     pthread_mutex_unlock(&lock);
     pthread_mutex_lock(&queue_lock);
     const unsigned my_generation = generation;
-    while (queue_count >= (debug_buffer_ms > 0 ? DEBUG_QUEUE_MAX : QUEUE_MAX) && !decode_quit &&
+    while (queue_count >= (debug_buffer_ms > 0 ? DEBUG_QUEUE_MAX : queue_max) && !decode_quit &&
            generation == my_generation) {
         struct timespec until;
         clock_gettime(CLOCK_REALTIME, &until);
@@ -446,6 +501,28 @@ static void *decode_main(void *unused)
         if (!queue_head)
             queue_tail = NULL;
         queue_count--;
+        if (queue_asked > QUEUE_MAX && debug_buffer_ms <= 0) {
+            const uint64_t now = LiGetMicroseconds();
+            if (queue_max == QUEUE_MAX) {
+                if (now >= queue_retry_at_us) {
+                    printf("[I] airplay: the queue up to %d frames again\n", queue_asked);
+                    queue_max = queue_asked;
+                    queue_late_since_us = 0;
+                }
+            } else if (now - packet->arrived_us <= queue_delay_limit_us) {
+                queue_late_since_us = 0;
+            } else if (!queue_late_since_us) {
+                queue_late_since_us = now;
+            } else if (now - queue_late_since_us >= QUEUE_DELAY_HOLD_US) {
+                printf("[I] airplay: frames waited over %d ms to decode for %d s: the queue back to %d frames for "
+                       "%d s\n", (int)(queue_delay_limit_us / 1000), QUEUE_DELAY_HOLD_US / 1000000, QUEUE_MAX,
+                       (int)(queue_retry_wait_us / 1000000));
+                queue_max = QUEUE_MAX;
+                queue_retry_at_us = now + queue_retry_wait_us;
+                if (queue_retry_wait_us < QUEUE_RETRY_MAX_US)
+                    queue_retry_wait_us *= 2;
+            }
+        }
         pthread_cond_signal(&queue_space);
         pthread_mutex_unlock(&queue_lock);
         decode_packet(packet);
@@ -563,6 +640,9 @@ static void on_audio_format(int ct, int samples_per_frame)
     audio_out_open = audio_pcm_open(2, AUDIO_PREBUFFER_MS + audio_delay_ms) == 0;
     if (audio_out_open)
         audio_pcm_set_volume(pending_volume);
+    pthread_mutex_lock(&music_lock);
+    music.ct = ct;
+    pthread_mutex_unlock(&music_lock);
     printf("[I] airplay: audio %s, %d samples a frame%s\n", ct == 8 ? "AAC-ELD" : ct == 2 ? "ALAC" : "AAC-LC",
            samples_per_frame, audio_out_open ? "" : " (the console's audio output is busy: trying again)");
     pthread_mutex_unlock(&audio_lock);
@@ -585,6 +665,9 @@ static void on_audio(const uint8_t *data, int length, uint64_t ntp_us)
         pthread_mutex_unlock(&audio_lock);
         return;
     }
+    pthread_mutex_lock(&music_lock);
+    music.audio_us = LiGetMicroseconds();
+    pthread_mutex_unlock(&music_lock);
     audio_packet->data = (uint8_t *)data;
     audio_packet->size = length;
     if (avcodec_send_packet(audio_ctx, audio_packet) == 0) {
@@ -619,6 +702,256 @@ static void on_volume(float volume)
     pthread_mutex_unlock(&audio_lock);
 }
 
+/* ---- music: what's playing (AirPlay audio, the phone as a remote speaker's source) ---- */
+
+
+/* A DMAP item's text, at most size - 1 bytes of it. */
+static void dmap_text(char *out, size_t size, const uint8_t *data, uint32_t length)
+{
+    const size_t n = length < size - 1 ? length : size - 1;
+    memcpy(out, data, n);
+    out[n] = 0;
+}
+
+/* DMAP-tagged details: items of a four-letter tag, a 32-bit big-endian length and that much data; "mlit" holds
+ * the track's (minm title, asar artist, asal album). */
+static void dmap_parse(const uint8_t *data, int length, char *title, char *artist, char *album, size_t size)
+{
+    int at = 0;
+    while (at + 8 <= length) {
+        const uint8_t *tag = data + at;
+        const uint32_t n = (uint32_t)data[at + 4] << 24 | (uint32_t)data[at + 5] << 16 | (uint32_t)data[at + 6] << 8 |
+                           data[at + 7];
+        if (n > (uint32_t)(length - at - 8))
+            break;
+        const uint8_t *body = data + at + 8;
+        if (!memcmp(tag, "mlit", 4))
+            dmap_parse(body, (int)n, title, artist, album, size);
+        else if (!memcmp(tag, "minm", 4))
+            dmap_text(title, size, body, n);
+        else if (!memcmp(tag, "asar", 4))
+            dmap_text(artist, size, body, n);
+        else if (!memcmp(tag, "asal", 4))
+            dmap_text(album, size, body, n);
+        at += 8 + (int)n;
+    }
+}
+
+static void on_metadata(const uint8_t *data, int length)
+{
+    if (!data || length <= 0)
+        return;
+    char title[128] = "", artist[128] = "", album[128] = "";
+    dmap_parse(data, length, title, artist, album, sizeof title);
+    pthread_mutex_lock(&music_lock);
+    const bool new_track = strcmp(title, music.title) != 0 || strcmp(artist, music.artist) != 0;
+    if (new_track) {
+        music.track++;
+        /* A new track: the phone sends its name first, its place and cover a moment later (or just before).
+         * Its place counts for it only if it came after the name or at most PROGRESS_WITH_NAME_US before (the two
+         * sent together): skipping quickly, the last track's came a second earlier and showed under the new name
+         * (2026-11-29). The cover is kept for TRACK_PARTS_US: it comes rarely, and a phone sends it a little apart. */
+        const uint64_t now = LiGetMicroseconds();
+        music.last_track_start = music.have_progress ? music.start : 0;
+        music.track_us = now;
+        if (!music.progress_us || now - music.progress_us > PROGRESS_WITH_NAME_US)
+            music.have_progress = false;
+        if (music.cover && now - music.cover_us > TRACK_PARTS_US) {
+            free(music.cover);
+            music.cover = NULL;
+            music.cover_size = 0;
+            music.cover_number++;
+        }
+    }
+    snprintf(music.title, sizeof music.title, "%s", title);
+    snprintf(music.artist, sizeof music.artist, "%s", artist);
+    snprintf(music.album, sizeof music.album, "%s", album);
+    pthread_mutex_unlock(&music_lock);
+    if (new_track)   /* the phone sends the same details again every second or so: logged once a track */
+        printf("[I] airplay: now playing \"%s\" by \"%s\"\n", title, artist);
+}
+
+static void on_coverart(const uint8_t *data, int length)
+{
+    uint8_t *copy = NULL;
+    if (data && length > 0 && length <= COVER_MAX_BYTES && (copy = malloc((size_t)length)) != NULL)
+        memcpy(copy, data, (size_t)length);
+    pthread_mutex_lock(&music_lock);
+    free(music.cover);
+    music.cover = copy;
+    music.cover_size = copy ? (size_t)length : 0;
+    music.cover_number++;
+    music.cover_us = LiGetMicroseconds();
+    pthread_mutex_unlock(&music_lock);
+}
+
+static void on_progress(uint32_t start, uint32_t current, uint32_t end)
+{
+    pthread_mutex_lock(&music_lock);
+    /* The last track's place, come late (just after the new name, skipping fast): not the new track's. */
+    if (music.last_track_start && start == music.last_track_start &&
+        LiGetMicroseconds() - music.track_us < LATE_PROGRESS_US) {
+        pthread_mutex_unlock(&music_lock);
+        return;
+    }
+    music.start = start;
+    music.current = current;
+    music.end = end;
+    music.progress_us = LiGetMicroseconds();
+    music.have_progress = true;
+    pthread_mutex_unlock(&music_lock);
+}
+
+static void on_flush(void)
+{
+    pthread_mutex_lock(&music_lock);
+    music.audio_us = 0;   /* paused (or a jump in the track): the position stops until sound comes again */
+    pthread_mutex_unlock(&music_lock);
+}
+
+static void music_clear(void)
+{
+    pthread_mutex_lock(&music_lock);
+    free(music.cover);
+    const unsigned track = music.track + 1, cover = music.cover_number + 1;
+    memset(&music, 0, sizeof music);
+    music.track = track;
+    music.cover_number = cover;
+    pthread_mutex_unlock(&music_lock);
+}
+
+void airplay_get_music(AirplayMusic *out)
+{
+    memset(out, 0, sizeof *out);
+    pthread_mutex_lock(&lock);
+    const bool connected = view.state == AIRPLAY_CONNECTED;
+    snprintf(out->sender, sizeof out->sender, "%s", view.sender);
+    pthread_mutex_unlock(&lock);
+    const uint64_t now = LiGetMicroseconds();
+    pthread_mutex_lock(&music_lock);
+    out->on = connected && music.ct && music.ct != 8;
+    out->playing = music.audio_us && now - music.audio_us < 1000000;
+    snprintf(out->title, sizeof out->title, "%s", music.title);
+    snprintf(out->artist, sizeof out->artist, "%s", music.artist);
+    snprintf(out->album, sizeof out->album, "%s", music.album);
+    out->track = music.track;
+    out->cover_number = music.cover_number;
+    out->has_cover = music.cover != NULL;
+    if (music.have_progress && music.end > music.start) {
+        out->duration_s = (float)(music.end - music.start) / RTP_RATE;
+        float at = (float)(music.current - music.start) / RTP_RATE;
+        if (out->playing)
+            at += (float)(now - music.progress_us) / 1e6f;
+        out->position_s = at < 0.0f ? 0.0f : at > out->duration_s ? out->duration_s : at;
+    }
+    pthread_mutex_unlock(&music_lock);
+}
+
+uint8_t *airplay_copy_cover(unsigned *number, size_t *size)
+{
+    uint8_t *copy = NULL;
+    pthread_mutex_lock(&music_lock);
+    *number = music.cover_number;
+    *size = 0;
+    if (music.cover && (copy = malloc(music.cover_size)) != NULL) {
+        memcpy(copy, music.cover, music.cover_size);
+        *size = music.cover_size;
+    }
+    pthread_mutex_unlock(&music_lock);
+    return copy;
+}
+
+/* ---- photos: a picture the phone shows on the TV (PUT /photo), until it stops (POST /stop) or goes ---- */
+
+enum { PHOTO_MAX_BYTES = 16 << 20 };
+static struct {
+    uint8_t *data;
+    size_t size;
+    unsigned number;          /* counts photos */
+    bool showing;
+} photo;
+
+static void on_photo(const uint8_t *data, int length)
+{
+    if (!data || length <= 0 || length > PHOTO_MAX_BYTES)
+        return;
+    uint8_t *copy = malloc((size_t)length);
+    if (!copy)
+        return;
+    memcpy(copy, data, (size_t)length);
+    pthread_mutex_lock(&music_lock);
+    free(photo.data);
+    photo.data = copy;
+    photo.size = (size_t)length;
+    photo.number++;
+    photo.showing = true;
+    pthread_mutex_unlock(&music_lock);
+    printf("[I] airplay: a photo, %d bytes\n", length);
+}
+
+static void on_photo_stop(void)
+{
+    pthread_mutex_lock(&music_lock);
+    if (photo.showing)
+        printf("[I] airplay: the phone stopped showing photos\n");
+    photo.showing = false;
+    pthread_mutex_unlock(&music_lock);
+}
+
+static void photo_clear(void)
+{
+    pthread_mutex_lock(&music_lock);
+    free(photo.data);
+    photo.data = NULL;
+    photo.size = 0;
+    photo.showing = false;
+    photo.number++;
+    pthread_mutex_unlock(&music_lock);
+}
+
+bool airplay_photo_showing(unsigned *number)
+{
+    pthread_mutex_lock(&music_lock);
+    const bool on = photo.showing && photo.data;
+    *number = photo.number;
+    pthread_mutex_unlock(&music_lock);
+    return on;
+}
+
+uint8_t *airplay_copy_photo(unsigned *number, size_t *size)
+{
+    uint8_t *copy = NULL;
+    pthread_mutex_lock(&music_lock);
+    *number = photo.number;
+    *size = 0;
+    if (photo.data && (copy = malloc(photo.size)) != NULL) {
+        memcpy(copy, photo.data, photo.size);
+        *size = photo.size;
+    }
+    pthread_mutex_unlock(&music_lock);
+    return copy;
+}
+
+void airplay_hide_photo(void)
+{
+    on_photo_stop();
+}
+
+static void on_remote(const char *address, const char *dacp_id, const char *active_remote)
+{
+    dacp_set_remote(address, dacp_id, active_remote);
+}
+
+void airplay_set_video_allowed(bool allowed)
+{
+    atomic_store(&video_allowed, allowed);
+}
+
+bool airplay_take_video_refused(void)
+{
+    return atomic_exchange(&video_refused, false);
+}
+
 /* ---- the connection ---- */
 
 static void on_connected(const char *name, const char *model)
@@ -636,6 +969,9 @@ static void on_disconnected(void)
 {
     printf("[I] airplay: the sender disconnected\n");
     on_video_stopped();
+    music_clear();
+    photo_clear();
+    dacp_clear();
     pthread_mutex_lock(&audio_lock);
     audio_close_locked();
     pthread_mutex_unlock(&audio_lock);
@@ -713,7 +1049,9 @@ void airplay_start(const Config *settings)
     const AirplayHooks hooks = {
         .connected = on_connected, .disconnected = on_disconnected, .video_size = on_video_size,
         .video = on_video, .video_stopped = on_video_stopped, .audio_format = on_audio_format, .audio = on_audio,
-        .volume = on_volume, .log = on_log,
+        .volume = on_volume, .log = on_log, .metadata = on_metadata, .coverart = on_coverart,
+        .progress = on_progress, .flush = on_flush, .remote = on_remote, .photo = on_photo,
+        .photo_stop = on_photo_stop,
     };
     decode_thread_start();
     const int error = airplay_server_start(&config, &hooks);

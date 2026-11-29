@@ -72,6 +72,8 @@ enum {
     ITEM_AIRPLAY_PICTURE,/* 1080p or 720p offered */
     ITEM_AIRPLAY_FPS,    /* 60 or 30 */
     ITEM_AIRPLAY_DELAY,  /* the phone's sound held back to meet the picture */
+    ITEM_AIRPLAY_MUSIC,  /* a phone's music goes on during a game */
+    ITEM_AIRPLAY_POPUPS, /* a phone's new track shows during a game */
     ITEM_AUTO_UPDATE,    /* look for a newer version on start (update.c) */
     ITEM_UPDATE_CHECK,   /* look now; once one is downloaded, restart into it */
     ITEMS,
@@ -134,7 +136,8 @@ static const Tab fresh_tabs[FRESH_TABS] = {
     { N_("Sound"), 3, { ITEM_AUDIO_ON_HOST, ITEM_SOUNDS, ITEM_AUDIO_PACKETS } },
     { N_("Look"), 7, { ITEM_LANGUAGE, ITEM_PLAY_PICTURE, ITEM_THEME, ITEM_SHOW_RECENT, ITEM_STATS, ITEM_HUD_CORNER,
                        ITEM_HUD_SIZE } },
-    { N_("AirPlay"), 5, { ITEM_AIRPLAY, ITEM_AIRPLAY_NAME, ITEM_AIRPLAY_PICTURE, ITEM_AIRPLAY_FPS, ITEM_AIRPLAY_DELAY } },
+    { N_("AirPlay"), 7, { ITEM_AIRPLAY, ITEM_AIRPLAY_NAME, ITEM_AIRPLAY_PICTURE, ITEM_AIRPLAY_FPS, ITEM_AIRPLAY_DELAY,
+                          ITEM_AIRPLAY_MUSIC, ITEM_AIRPLAY_POPUPS } },
     { N_("Advanced"), 6, { ITEM_PACKET_SIZE, ITEM_SLICES, ITEM_VIDEO_TEST, ITEM_LOGGING, ITEM_AUTO_UPDATE,
                        ITEM_UPDATE_CHECK } },
     { N_("About"), 0, { 0 } },
@@ -303,11 +306,19 @@ static int step_choice(int i, int count, int step)
     return i < 0 ? 0 : (i + step + count) % count;
 }
 
+/* A setting that does nothing with the others as they are: shown dimmed and switched off, and A leaves it. Skip
+ * deblocking with MPEG-2, which has no deblocking filter to skip. */
+static bool item_unavailable(int item)
+{
+    return item == ITEM_FAST_DECODE && config->codec == CODEC_MPEG2;
+}
+
 static bool is_toggle(int item)
 {
     return item == ITEM_FAST_DECODE || item == ITEM_LOW_LATENCY ||
            item == ITEM_LOGGING || item == ITEM_SOUNDS || item == ITEM_AUTO_RESUME ||
            item == ITEM_RUMBLE || item == ITEM_WAKE || item == ITEM_SHOW_RECENT || item == ITEM_AIRPLAY ||
+           item == ITEM_AIRPLAY_MUSIC || item == ITEM_AIRPLAY_POPUPS ||
            item == ITEM_AUTO_UPDATE;
 }
 
@@ -336,6 +347,8 @@ static void change(int item, int step)
         config->stats_mode = step_choice(config->stats_mode, STATS_MODES, step);
         break;
     case ITEM_FAST_DECODE:
+        if (item_unavailable(item))
+            return;
         config->fast_decode = !config->fast_decode;
         break;
     case ITEM_LOW_LATENCY:
@@ -370,6 +383,12 @@ static void change(int item, int step)
         break;
     case ITEM_RUMBLE:
         config->rumble = !config->rumble;
+        break;
+    case ITEM_AIRPLAY_MUSIC:
+        config->airplay_music_games = !config->airplay_music_games;
+        break;
+    case ITEM_AIRPLAY_POPUPS:
+        config->airplay_track_popups = !config->airplay_track_popups;
         break;
     case ITEM_SHOW_RECENT:
         config->show_recent = !config->show_recent;
@@ -430,10 +449,13 @@ static void change(int item, int step)
     case ITEM_PLAY_PICTURE:
         config->play_moon = !config->play_moon;
         break;
-    case ITEM_LANGUAGE:
-        config->language = step_choice(config->language, LANGS, step);
+    case ITEM_LANGUAGE: {
+        /* The row's order, Ukrainian last (lang.h's numbers stay: they are the saved setting and the table's). */
+        static const int order[LANGS] = { LANG_AUTO, LANG_EN, LANG_FR, LANG_ES, LANG_UK };
+        config->language = order[step_choice(index_of(order, LANGS, config->language), LANGS, step)];
         lang_set((Lang)config->language);
         break;
+    }
     default:
         return;
     }
@@ -861,6 +883,40 @@ static void notice_lines(int32_t x, int32_t y, uint32_t argb, char *wrapped, int
     }
 }
 
+/* A What's new line as a headline and what it says: "Saved PCs: switch between..." gives "Saved PCs" and "Switch
+ * between...". A line with no short lead-in before ": " is all body. */
+static void news_parts(const char *line, char *head, size_t head_size, char *body, size_t body_size)
+{
+    const char *colon = strstr(line, ": ");
+    head[0] = 0;
+    int chars = 0;   /* UTF-8: characters, not bytes (Cyrillic takes two) */
+    for (const char *c = line; colon && c < colon; c++)
+        chars += ((unsigned char)*c & 0xC0) != 0x80;
+    if (!colon || chars > 40) {
+        snprintf(body, body_size, "%s", line);
+        return;
+    }
+    snprintf(head, head_size, "%.*s", (int)(colon - line), line);
+    snprintf(body, body_size, "%s", colon + 2);
+    /* The body's first letter as a capital: ASCII, Latin-1's accented ones (French, Spanish) and Cyrillic's. */
+    unsigned char *b = (unsigned char *)body;
+    if (b[0] >= 'a' && b[0] <= 'z')
+        b[0] = (unsigned char)(b[0] - 'a' + 'A');
+    else if (b[0] == 0xC3 && b[1] >= 0xA0 && b[1] <= 0xBE && b[1] != 0xB7)
+        b[1] = (unsigned char)(b[1] - 0x20);
+    else if (b[0] == 0xD0 && b[1] >= 0xB0 && b[1] <= 0xBF)   /* а-п */
+        b[1] = (unsigned char)(b[1] - 0x20);
+    else if (b[0] == 0xD1 && b[1] >= 0x80 && b[1] <= 0x8F) {   /* р-я */
+        b[0] = 0xD0;
+        b[1] = (unsigned char)(b[1] + 0x20);
+    } else if (b[0] == 0xD1 && b[1] >= 0x90 && b[1] <= 0x9F) {   /* ѐ-џ: є, і, ї among them */
+        b[0] = 0xD0;
+        b[1] = (unsigned char)(b[1] - 0x10);
+    } else if (b[0] == 0xD2 && b[1] == 0x91) {   /* ґ */
+        b[1] = 0x90;
+    }
+}
+
 static void draw_notice(uint32_t width, uint32_t height)
 {
     if (notice == NOTICE_NONE)
@@ -886,10 +942,20 @@ static void draw_notice(uint32_t width, uint32_t height)
     char title[64], wrapped[1024];
     const char *body = T(notice == NOTICE_OFFER ? offer : ready);
     int lines = 0;
+    enum { TILE = 30, NEWS_TEXT_X = TILE + 18, NEWS_CHARS = (W - 2 * PAD - NEWS_TEXT_X) / 10, BODY_LINE = 23,
+           NEWS_GAP = 11 };
+    int32_t news_h = 0;
     if (notice == NOTICE_NEW) {
-        snprintf(title, sizeof title, T("What's new in %s"), APP_VERSION);
-        for (unsigned i = 0; i < news_count; i++)
-            lines += gfx_wrap(wrapped, sizeof wrapped, T(news[i]), CHARS);
+        snprintf(title, sizeof title, "%s", T("What's new"));
+        for (unsigned i = 0; i < news_count; i++) {
+            char head[96], text[512];
+            news_parts(T(news[i]), head, sizeof head, text, sizeof text);
+            const int n = gfx_wrap(wrapped, sizeof wrapped, text, NEWS_CHARS);
+            int32_t item_h = (head[0] ? 26 : 0) + n * BODY_LINE;
+            if (item_h < TILE)
+                item_h = TILE;
+            news_h += item_h + (i + 1 < news_count ? 2 * NEWS_GAP + 1 : 0);
+        }
     } else {
         if (notice == NOTICE_OFFER)
             snprintf(title, sizeof title, "%s", T("Automatic updates"));
@@ -897,7 +963,7 @@ static void draw_notice(uint32_t width, uint32_t height)
             snprintf(title, sizeof title, T("Version %s is ready"), notice_version);
         lines = gfx_wrap(wrapped, sizeof wrapped, body, CHARS + 2);
     }
-    const int32_t body_h = lines * LINE + (notice == NOTICE_NEW ? ((int)news_count - 1) * 14 : 0);
+    const int32_t body_h = notice == NOTICE_NEW ? news_h : lines * LINE;
     const int32_t h = PAD + 40 + 28 + body_h + 36 + 44 + PAD - 8, x = ((int32_t)width - W) / 2,
                   y = (THEME_FOOTER_Y - 17 - h) / 2 > 8 ? (THEME_FOOTER_Y - 17 - h) / 2 : 8;   /* above the footer */
     gfx_rect(0.0f, 0.0f, (float)width, (float)height, 0.0f, 0xD0000000);
@@ -907,13 +973,36 @@ static void draw_notice(uint32_t width, uint32_t height)
     gfx_rect((float)x - 1.5f, (float)y - 1.5f, W + 3.0f, (float)h + 3.0f, 25.5f, THEME_BORDER);
     gfx_rect((float)x, (float)y, W, (float)h, 24.0f, THEME_SURFACE);
     gfx_text(x + PAD, y + PAD - 8, 2, THEME_TEXT, title);
+    if (notice == NOTICE_NEW) {   /* the version, in a pill beside the title */
+        const int32_t vx = x + PAD + gfx_text_width(title, 2) + 16, vw = gfx_text_width(APP_VERSION, 1) + 24;
+        gfx_rect((float)vx, (float)(y + PAD + 2), (float)vw, 30.0f, 15.0f, THEME_ACCENT_TINT);
+        gfx_text_center(vx + vw / 2, y + PAD + 7, 1, THEME_ACCENT_TEXT, APP_VERSION);
+    }
     int32_t ty = y + PAD + 40 + 20;
     if (notice == NOTICE_NEW) {
+        /* Each item: its number in a tinted tile, its headline in white, what it says under it; a hairline between. */
         for (unsigned i = 0; i < news_count; i++) {
-            const int n = gfx_wrap(wrapped, sizeof wrapped, T(news[i]), CHARS);
-            gfx_circle((float)(x + PAD + 5), (float)ty + 10.0f, 4.0f, THEME_ACCENT);
-            notice_lines(x + PAD + 22, ty, THEME_TEXT_2, wrapped, LINE);
-            ty += n * LINE + 14;
+            char head[96], text[512], number[8];
+            news_parts(T(news[i]), head, sizeof head, text, sizeof text);
+            const int n = gfx_wrap(wrapped, sizeof wrapped, text, NEWS_CHARS);
+            gfx_rect((float)(x + PAD), (float)ty, TILE, TILE, 9.0f, THEME_ACCENT_TINT);
+            snprintf(number, sizeof number, "%u", i + 1);
+            gfx_text_center(x + PAD + TILE / 2, ty + 5, 1, THEME_ACCENT_TEXT, number);
+            int32_t ly = ty + 4;
+            if (head[0]) {
+                gfx_text(x + PAD + NEWS_TEXT_X, ly, 1, THEME_TEXT, head);
+                ly += 26;
+            }
+            notice_lines(x + PAD + NEWS_TEXT_X, ly, head[0] ? THEME_TEXT_2 : THEME_TEXT, wrapped, BODY_LINE);
+            int32_t item_h = (head[0] ? 26 : 0) + n * BODY_LINE;
+            if (item_h < TILE)
+                item_h = TILE;
+            ty += item_h;
+            if (i + 1 < news_count) {
+                gfx_rect((float)(x + PAD + NEWS_TEXT_X), (float)(ty + NEWS_GAP), (float)(W - 2 * PAD - NEWS_TEXT_X),
+                         1.0f, 0.0f, THEME_DIVIDER);
+                ty += 2 * NEWS_GAP + 1;
+            }
         }
     } else {
         notice_lines(x + PAD, ty, THEME_TEXT_2, wrapped, LINE);
@@ -1137,6 +1226,11 @@ static void item_help(int item, const char **help, const char **warning)
                        "network cable. Watch the stats.");
         break;
     case ITEM_FAST_DECODE:
+        if (item_unavailable(item)) {
+            *help = T("MPEG-2 has no deblocking filter, so there is nothing to skip. Choose H.264 as the codec to use "
+                      "this.");
+            break;
+        }
         *help = T("About 30% faster decoding: skips H.264's deblocking filter, so the picture is a little blockier. "
                 "Needed for 1080p, unless the PC sends a lean stream (then leave it off).");
         break;
@@ -1236,6 +1330,17 @@ static void item_help(int item, const char **help, const char **warning)
         *help = T("Holds the phone's sound back so it meets the picture, which the console shows a little late. Raise "
                 "it if voices come before lips move.");
         break;
+    case ITEM_AIRPLAY_MUSIC:
+        *help = T("Music from your phone keeps playing during a game, mixed with the game's sound. Mirroring works "
+                  "again once the game ends.");
+        if (on_wifi && config->airplay_music_games)
+            *warning = T("On Wi-Fi the phone's music adds many small packets to the game's stream. If the stream "
+                         "stutters, use a network cable or turn this off.");
+        break;
+    case ITEM_AIRPLAY_POPUPS:
+        *help = T("When your phone moves to the next track during a game, its title and cover show in a corner for a "
+                  "few seconds. Off: only in the menu.");
+        break;
     case ITEM_AUTO_UPDATE:
         *help = T("Each time Moonlight starts, it looks on GitHub for a newer version and downloads it. It asks before "
                 "restarting into it, and never while a stream runs. Your settings stay.");
@@ -1314,6 +1419,32 @@ static float approach(float now, float target)
     return d > -0.5f && d < 0.5f ? target : now + d * 0.33f;
 }
 
+/* How focused an element is, 0 to 1, eased a step a frame toward 1 while the cursor is on it and toward 0 once it
+ * leaves: about 120 ms either way, so a tile lifts and brightens as the cursor comes and settles as it goes. */
+static float focus_ease(float *amount, bool on)
+{
+    const float target = on ? 1.0f : 0.0f, d = target - *amount;
+    *amount = d > -0.01f && d < 0.01f ? target : *amount + d * 0.3f;
+    return *amount;
+}
+
+/* The same alpha times k (0 to 1). */
+static uint32_t fade_argb(uint32_t c, float k)
+{
+    return ((uint32_t)((float)(c >> 24) * k + 0.5f) << 24) | (c & 0xFFFFFF);
+}
+
+/* a to b by t (0 to 1), each channel. */
+static uint32_t mix_argb(uint32_t a, uint32_t b, float t)
+{
+    uint32_t out = 0;
+    for (int shift = 0; shift < 32; shift += 8) {
+        const float ca = (float)((a >> shift) & 0xFF), cb = (float)((b >> shift) & 0xFF);
+        out |= (uint32_t)(ca + (cb - ca) * t + 0.5f) << shift;
+    }
+    return out;
+}
+
 static struct {
     int list;          /* LIST_*, 0 for none drawn last frame */
     uint32_t frame;    /* gfx_frame when last drawn */
@@ -1371,6 +1502,8 @@ static const char *item_label(int item)
     case ITEM_AIRPLAY_PICTURE: return T("Resolution");
     case ITEM_AIRPLAY_FPS: return T("Frame rate");
     case ITEM_AIRPLAY_DELAY: return T("Sound delay");
+    case ITEM_AIRPLAY_MUSIC: return T("Music during games");
+    case ITEM_AIRPLAY_POPUPS: return T("Track popups in games");
     case ITEM_MENU_COMBO: return T("Stream menu");
     case ITEM_WAKE: return T("Wake the PC");
     case ITEM_VIDEO_TEST: return T("Video test");
@@ -1594,16 +1727,18 @@ static void draw_finder(void)
 }
 
 /* An app's tile: its cover, or its initial while there's none; dim unless selected; "Running" on it if it is. */
-static void draw_cover(int i, float x, float y, float w, float h, bool on, float alpha)
+static void draw_cover(int i, float x, float y, float w, float h, float focus, float alpha)
 {
     char name[64];
     bool running;
     apps_get(i, name, sizeof name, &running);
+    const bool on = focus > 0.5f;
     const uint32_t a = (uint32_t)(alpha * 255.0f + 0.5f) << 24;
-    if (on)   /* the outline, a little outside the cover */
-        gfx_rect(x - 5.0f, y - 5.0f, w + 10.0f, h + 10.0f, 19.0f, a | (THEME_ACCENT & 0x00FFFFFF));
+    if (focus > 0.0f)   /* the outline, a little outside the cover, fading in with the focus */
+        gfx_rect(x - 5.0f, y - 5.0f, w + 10.0f, h + 10.0f, 19.0f,
+                 ((uint32_t)(alpha * focus * 255.0f + 0.5f) << 24) | (THEME_ACCENT & 0x00FFFFFF));
     if (cover_images[i]) {
-        gfx_image(cover_images[i], x, y, w, h, a | (on ? 0xFFFFFF : 0x8A8A8A));
+        gfx_image(cover_images[i], x, y, w, h, a | (mix_argb(0x8A8A8A, 0xFFFFFF, focus) & 0xFFFFFF));
     } else {
         gfx_rect(x, y, w, h, 15.0f, a | (THEME_SURFACE & 0x00FFFFFF));
         gfx_rect(x, y, w, 4.0f, 2.0f, a | ((on ? THEME_ACCENT : THEME_ACCENT_SOFT) & 0x00FFFFFF));
@@ -1679,15 +1814,12 @@ static void draw_picker(void)
         const float alpha = outside <= 0.0f ? 1.0f : outside >= 120.0f ? 0.0f : 1.0f - outside / 120.0f;
         if (alpha <= 0.0f)
             continue;
-        const bool on = i == picker_selected;
-        float w = COVER_W, h = COVER_H, ty = top;
-        if (on) {   /* raised and a little bigger */
-            w = COVER_W * 1.06f;
-            h = COVER_H * 1.06f;
-            tx -= (w - COVER_W) / 2.0f;
-            ty -= 14.0f;
-        }
-        draw_cover(i, tx, ty, w, h, on, alpha);
+        static float focus[APPS_MAX];
+        const float f = focus_ease(&focus[i], i == picker_selected);
+        /* Raised and a little bigger with the cursor on it, eased up and back down. */
+        const float w = COVER_W * (1.0f + 0.06f * f), h = COVER_H * (1.0f + 0.06f * f), ty = top - 14.0f * f;
+        tx -= (w - COVER_W) / 2.0f;
+        draw_cover(i, tx, ty, w, h, f, alpha);
     }
     if (picker_top > 0)
         gfx_text_center((int32_t)left - 30, (int32_t)(top + COVER_H / 2 - 10), 1, THEME_TEXT_3, ARROW_LEFT);

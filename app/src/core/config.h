@@ -64,6 +64,8 @@ typedef struct {
     int airplay_width, airplay_height;
     int airplay_fps;         /* 60 or 30 */
     int airplay_delay_ms;    /* the phone's sound held back this long, to meet the picture (0 to 250) */
+    bool airplay_music_games;   /* the receiver stays up during a game for a phone's music (mixed in, no mirroring) */
+    bool airplay_track_popups;  /* a phone's new track shows as a card during a game too (always over the menu) */
     int menu_combo;     /* MenuCombo */
     int hud_corner;     /* HudCorner */
     int hud_size;       /* HudSize */

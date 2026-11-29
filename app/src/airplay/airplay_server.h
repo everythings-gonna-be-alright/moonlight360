@@ -19,6 +19,18 @@ typedef struct {
     void (*audio)(const uint8_t *data, int length, uint64_t ntp_us);
     /* The sender's volume, 0 (silent) to 1. */
     void (*volume)(float volume);
+    /* Music (AirPlay audio, not mirroring): the track's DMAP-tagged details (title, artist, album), its cover art
+     * (JPEG or PNG bytes; length 0: none), and where it is (RTP times at 44.1 kHz: its start, now, its end). Any
+     * may be NULL. flush: playback paused or the sender jumped in the track. */
+    void (*metadata)(const uint8_t *data, int length);
+    void (*coverart)(const uint8_t *data, int length);
+    void (*progress)(uint32_t start, uint32_t current, uint32_t end);
+    void (*flush)(void);
+    /* The sender's remote control (DACP): its address, its DACP-ID and the Active-Remote code commands carry. */
+    void (*remote)(const char *address, const char *dacp_id, const char *active_remote);
+    /* A photo the sender shows here (JPEG bytes), and the end of showing them (photo_stop). */
+    void (*photo)(const uint8_t *data, int length);
+    void (*photo_stop)(void);
     /* UxPlay's log lines. */
     void (*log)(int level, const char *message);
 } AirplayHooks;

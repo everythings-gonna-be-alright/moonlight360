@@ -177,6 +177,8 @@ bool config_load(const char *path, Config *c)
     c->airplay_height = 1080;
     c->airplay_fps = 60;
     c->airplay_delay_ms = 0;
+    c->airplay_music_games = true;
+    c->airplay_track_popups = true;
     c->menu_combo = COMBO_BACK;
     c->hud_corner = HUD_TOP_LEFT;
     c->hud_size = HUD_MEDIUM;
@@ -264,6 +266,10 @@ bool config_load(const char *path, Config *c)
             c->airplay_width = atoi(value);
         else if (!strcmp(key, "airplay_fps"))
             c->airplay_fps = atoi(value) == 30 ? 30 : 60;
+        else if (!strcmp(key, "airplay_music_in_games"))
+            c->airplay_music_games = atoi(value) != 0;
+        else if (!strcmp(key, "airplay_track_popups"))
+            c->airplay_track_popups = atoi(value) != 0;
         else if (!strcmp(key, "airplay_delay_ms")) {
             const int ms = atoi(value);
             c->airplay_delay_ms = ms < 0 ? 0 : ms > 250 ? 250 : ms;
@@ -425,6 +431,10 @@ bool config_save(const char *path, const Config *c)
                "# airplay_delay_ms: their sound held back to meet the picture\n"
                "airplay_name=%s\nairplay_width=%d\nairplay_height=%d\nairplay_fps=%d\nairplay_delay_ms=%d\n",
             c->airplay_name, c->airplay_width, c->airplay_height, c->airplay_fps, c->airplay_delay_ms);
+    fprintf(f, "# airplay_music_in_games=0: the receiver stops during a game (no phone's music mixed into its sound)\n"
+               "airplay_music_in_games=%d\n", c->airplay_music_games ? 1 : 0);
+    fprintf(f, "# airplay_track_popups=0: no card for a phone's new track during a game\nairplay_track_popups=%d\n",
+            c->airplay_track_popups ? 1 : 0);
     fprintf(f, "# play_picture: what Fresh's Play shows on the right, cover or moon\nplay_picture=%s\n",
             c->play_moon ? "moon" : "cover");
     static const char *const languages[] = { "auto", "en", "uk", "fr", "es" };

@@ -57,7 +57,7 @@ else
 fi
 # The menus, on the menu preview's stand-ins for the console.
 if build test_menu -w -I$STUBS -Ithird_party/stb tests/test_menu.c app/src/ui/gfx.c app/src/ui/image.c \
-    app/src/ui/theme.c app/src/ui/menu.c app/src/ui/icons.c app/src/ui/moon.c app/src/ui/ui.c app/src/ui/overlay.c app/src/core/config.c app/src/core/lang.c -lz -lm; then
+    app/src/ui/theme.c app/src/ui/menu.c app/src/ui/icons.c app/src/ui/moon.c app/src/ui/ui.c app/src/ui/overlay.c app/src/ui/nowplaying.c app/src/core/config.c app/src/core/lang.c -lz -lm -lpthread; then
     for scenario in all_apps whats_new_turn_on whats_new_not_now whats_new_choose_not_now offer_only_once seen_already \
         update_ready_restart update_ready_later notices_off switch_pc exit; do
         check "menu: $scenario" build/tests/test_menu $scenario

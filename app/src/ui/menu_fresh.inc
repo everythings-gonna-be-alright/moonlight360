@@ -492,15 +492,13 @@ static void f_button(int32_t x, int32_t y, const char *label, bool on)
     const float launch = launching ? (float)(gfx_frame() - launch_frame) / LAUNCH_FRAMES : -1.0f;
     const float press = launch >= 0.0f ? sinf(3.14159265f * (launch > 1.0f ? 1.0f : launch)) : 0.0f;
     const float fx = (float)x, fy = (float)y, r = F_BUTTON_H / 2.0f;
-    if (on) {
-        gfx_rect(fx, fy, (float)w, F_BUTTON_H, r, F_BUTTON);
-        if (press > 0.0f)
-            gfx_rect(fx, fy, (float)w, F_BUTTON_H, r, (uint32_t)(0x40 * press) << 24);
-    } else {
-        gfx_rect(fx, fy, (float)w, F_BUTTON_H, r, F_BORDER);
-        gfx_rect(fx + 1.0f, fy + 1.0f, (float)w - 2.0f, F_BUTTON_H - 2.0f, r - 1.0f, F_SURFACE);
-    }
-    gfx_text(x + 26, y + 19, 1, on ? F_ON_BUTTON : F_TEXT_2, label);
+    static float lit;
+    const float f = focus_ease(&lit, on);   /* turns white as the cursor comes, back to dark as it goes */
+    gfx_rect(fx, fy, (float)w, F_BUTTON_H, r, mix_argb(F_BORDER, F_BUTTON, f));
+    gfx_rect(fx + 1.0f, fy + 1.0f, (float)w - 2.0f, F_BUTTON_H - 2.0f, r - 1.0f, mix_argb(F_SURFACE, F_BUTTON, f));
+    if (press > 0.0f)
+        gfx_rect(fx, fy, (float)w, F_BUTTON_H, r, (uint32_t)(0x40 * press) << 24);
+    gfx_text(x + 26, y + 19, 1, mix_argb(F_TEXT_2, F_ON_BUTTON, f), label);
 }
 
 /* The other recent apps, and All apps at the end; the one the cursor is on lifted and edged, the rest dimmed. */
@@ -510,18 +508,21 @@ static void f_draw_shelf(const FApp *shelf, int n, bool focus, int at)
         return;
     if (n)
         f_small(F_LEFT, F_SHELF_Y - 32, F_TEXT_3, T("Recent"));
+    static float lift[CONFIG_RECENT + 1], dim;
+    const float shelf_dim = focus_ease(&dim, focus);   /* the others dim while the shelf has the cursor */
     for (int i = 0; i <= n; i++) {
         const bool on = focus && i == at;
-        const float x = F_LEFT + (float)i * (F_TILE_W + F_TILE_GAP), y = F_SHELF_Y - (on ? 8.0f : 0.0f);
-        if (on)
-            gfx_rect(x - 2.0f, y - 2.0f, F_TILE_W + 4.0f, F_TILE_H + 4.0f, 14.0f, F_EDGE);
+        const float f = focus_ease(&lift[i], on);
+        const float x = F_LEFT + (float)i * (F_TILE_W + F_TILE_GAP), y = F_SHELF_Y - 8.0f * f;
+        if (f > 0.0f)
+            gfx_rect(x - 2.0f, y - 2.0f, F_TILE_W + 4.0f, F_TILE_H + 4.0f, 14.0f, fade_argb(F_EDGE, f));
         if (i < n) {
-            f_cover(shelf[i].id, shelf[i].name, x, y, F_TILE_W, F_TILE_H,
-                    on ? 0xFFFFFFFF : focus ? 0xFF666666 : 0xFFCCCCCC);
+            const uint32_t rest = mix_argb(0xFFCCCCCC, 0xFF666666, shelf_dim);
+            f_cover(shelf[i].id, shelf[i].name, x, y, F_TILE_W, F_TILE_H, mix_argb(rest, 0xFFFFFFFF, f));
             continue;
         }
-        gfx_rect(x, y, F_TILE_W, F_TILE_H, 12.0f, on ? F_SELECTED : F_BORDER);
-        gfx_rect(x + 1.0f, y + 1.0f, F_TILE_W - 2.0f, F_TILE_H - 2.0f, 11.0f, on ? F_SELECTED : F_SURFACE);
+        gfx_rect(x, y, F_TILE_W, F_TILE_H, 12.0f, mix_argb(F_BORDER, F_SELECTED, f));
+        gfx_rect(x + 1.0f, y + 1.0f, F_TILE_W - 2.0f, F_TILE_H - 2.0f, 11.0f, mix_argb(F_SURFACE, F_SELECTED, f));
         icon_draw(ICON_APP, x + (F_TILE_W - ICON_SIZE) / 2.0f, y + 44.0f, on ? F_TEXT : F_TEXT_2);
         f_small((int32_t)x + (F_TILE_W - f_small_width(T("All apps"))) / 2, (int32_t)y + 86, on ? F_TEXT : F_TEXT_2,
                 T("All apps"));
@@ -593,10 +594,11 @@ static void f_play(void)
         f_quality_text(line, sizeof line);
         const int32_t cw = 16 + ICON_SIZE + 8 + gfx_text_width(line, 1) + 12 + 16 + 14;
         const bool on = f_row == F_ROW_CHIP;
-        if (on)
-            f_focus(F_LEFT, (float)y, (float)cw, 40.0f, 20.0f);
-        else
-            gfx_rect(F_LEFT, (float)y, (float)cw, 40.0f, 20.0f, F_SURFACE);
+        static float chip;
+        const float f = focus_ease(&chip, on);
+        if (f > 0.0f)
+            gfx_rect(F_LEFT - 2.0f, (float)y - 2.0f, (float)cw + 4.0f, 44.0f, 22.0f, fade_argb(F_EDGE, f));
+        gfx_rect(F_LEFT, (float)y, (float)cw, 40.0f, 20.0f, mix_argb(F_SURFACE, F_SELECTED, f));
         icon_draw(ICON_BITRATE, F_LEFT + 12.0f, (float)y + 5.0f, on ? F_TEXT : F_TEXT_2);
         gfx_text(F_LEFT + 16 + ICON_SIZE + 4, y + 9, 1, on ? F_TEXT : F_TEXT_2, line);
         f_small(F_LEFT + cw - 30, y + 12, on ? F_TEXT : F_TEXT_3, "\xE2\x96\xBC");   /* U+25BC */
@@ -767,7 +769,7 @@ static bool fresh_update_nav(uint16_t p, uint16_t nav, uint32_t pad, MenuAction 
 static bool f_toggle_on(int item)
 {
     switch (item) {
-    case ITEM_FAST_DECODE: return config->fast_decode;
+    case ITEM_FAST_DECODE: return config->fast_decode && !item_unavailable(item);
     case ITEM_LOW_LATENCY: return config->low_latency;
     case ITEM_LOGGING: return config->logging;
     case ITEM_SOUNDS: return config->ui_sounds;
@@ -777,6 +779,8 @@ static bool f_toggle_on(int item)
     case ITEM_WAKE: return config->wake_on_lan;
     case ITEM_SHOW_RECENT: return config->show_recent;
     case ITEM_AIRPLAY: return config->airplay;
+    case ITEM_AIRPLAY_MUSIC: return config->airplay_music_games;
+    case ITEM_AIRPLAY_POPUPS: return config->airplay_track_popups;
     default: return false;
     }
 }
@@ -957,11 +961,18 @@ static void f_settings(void)
     /* The sections, the current one marked. */
     static const Icon icons[FRESH_TABS] = { ICONS,      ICON_BITRATE, ICON_HOST, ICON_KEYBOARD, ICON_SPEAKER,
                                             ICON_THEME, ICON_AIRPLAY, ICON_TEST, ICONS };
+    /* The cursor's highlight slides from section to section. */
+    static float rail_y = -1.0f;
+    static uint32_t rail_frame;
+    const float rail_target = F_TOP + (float)((tab - 1) * 52);
+    rail_y = rail_y < 0.0f || !f_in_rail || gfx_frame() - rail_frame > 2 ? rail_target : approach(rail_y, rail_target);
+    rail_frame = gfx_frame();
+    if (f_in_rail)
+        f_focus(F_RAIL_X, rail_y, F_RAIL_W, 48.0f, 14.0f);
     for (int t = 1; t < FRESH_ABOUT; t++) {
         const float y = F_TOP + (float)((t - 1) * 52);
         const bool on = t == tab;
-        if (on && f_in_rail) {   /* the cursor's here */
-            f_focus(F_RAIL_X, y, F_RAIL_W, 48.0f, 14.0f);
+        if (on && f_in_rail) {   /* the cursor's here: its highlight, drawn above */
         } else if (on) {   /* the section open */
             gfx_rect(F_RAIL_X, y, F_RAIL_W, 48.0f, 14.0f, F_SURFACE);
             gfx_rect(F_RAIL_X, y + 14.0f, 3.0f, 20.0f, 1.5f, THEME_ACCENT);
@@ -970,9 +981,29 @@ static void f_settings(void)
         gfx_text(F_RAIL_X + 16 + ICON_SIZE + 12, (int32_t)y + 14, 1, on ? F_TEXT : F_TEXT_3, T(tabs[t].name));
     }
 
-    /* The rows. */
+    /* The rows. The cursor's highlight slides from row to row: where its row is, first. */
     const int count = tabs[tab].count;
-    int32_t y = F_TOP;
+    int32_t y = F_TOP, target_y = -1;
+    for (int i = 0; i < count; i++) {
+        if (f_heading(tab, i))
+            y += 36;
+        if (tabs[tab].items[i] == ITEM_FORGET)
+            y += 12;
+        if (i == cursor[tab])
+            target_y = y;
+        y += F_ROW_H + 2;
+    }
+    static float list_y = -1.0f;
+    static int list_tab;
+    static uint32_t list_frame;
+    const bool list_focus = !f_in_rail && target_y >= 0 && tabs[tab].items[cursor[tab]] != ITEM_FORGET;
+    list_y = list_y < 0.0f || list_tab != tab || gfx_frame() - list_frame > 2 ? (float)target_y
+                                                                             : approach(list_y, (float)target_y);
+    list_tab = tab;
+    list_frame = list_focus ? gfx_frame() : 0;
+    if (list_focus)
+        f_focus(F_LIST_X, list_y, F_LIST_W, F_ROW_H, 16.0f);
+    y = F_TOP;
     for (int i = 0; i < count; i++) {
         const int item = tabs[tab].items[i];
         const bool on = i == cursor[tab] && !f_in_rail;
@@ -991,11 +1022,11 @@ static void f_settings(void)
                 const float k = (float)(gfx_frame() - f_forget_from) / F_FORGET_FRAMES;
                 gfx_rect(F_LIST_X, (float)y, F_LIST_W * (k > 1.0f ? 1.0f : k), F_ROW_H, 16.0f, 0x66FF5C5C);
             }
-        } else if (on) {
-            f_focus(F_LIST_X, (float)y, F_LIST_W, F_ROW_H, 16.0f);
         }
         const int32_t ty = y + (F_ROW_H - 20) / 2, cy = y + F_ROW_H / 2, right = F_LIST_X + F_LIST_W - 20;
-        gfx_text(F_LIST_X + 20, ty, 1, forget ? (config->host[0] ? F_ERROR_TEXT : F_TEXT_3) : on ? F_TEXT : F_TEXT_2,
+        const bool unavailable = item_unavailable(item);
+        gfx_text(F_LIST_X + 20, ty, 1,
+                 forget ? (config->host[0] ? F_ERROR_TEXT : F_TEXT_3) : unavailable ? F_TEXT_3 : on ? F_TEXT : F_TEXT_2,
                  item_label(item));
         if (forget) {
             /* nothing on the right: it's an action */

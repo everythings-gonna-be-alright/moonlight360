@@ -159,6 +159,32 @@ index 03f2dcb..bad6123 100644
  #define GLOBAL_VERSION  "220.68"
  
  /* use old protocol for audio AES key if client's User-Agent string is contained in these strings */
+diff --git a/lib/http_handlers.h b/lib/http_handlers.h
+index a19d2ad..3f333fe 100644
+--- a/lib/http_handlers.h
++++ b/lib/http_handlers.h
+@@ -159,6 +159,21 @@ http_handler_stop(raop_conn_t *conn, http_request_t *request, http_response_t *r
+     raop->callbacks.on_video_stop(raop->callbacks.cls);
+ }
+ 
++/* moonlight-xbox360: PUT /photo, a picture the sender shows here (its body a JPEG), handed to the photo callback. */
++static void
++http_handler_photo(raop_conn_t *conn,
++                   http_request_t *request, http_response_t *response,
++                   char **response_data, int *response_datalen) {
++    raop_t *raop = conn->raop;
++    int datalen = 0;
++    const char *data = http_request_get_data(request, &datalen);
++    logger_log(raop->logger, LOGGER_INFO, "photo: %d bytes", datalen);
++    if (data && datalen > 0 && raop->callbacks.photo) {
++        raop->callbacks.photo(raop->callbacks.cls, data, datalen);
++    }
++    http_response_add_header(response, "Content-Length", "0");
++}
++
+ /* handles PUT /setProperty http requests from Client to Server */
+ 
+ static void
 diff --git a/lib/mdnsd/mdnsd.c b/lib/mdnsd/mdnsd.c
 index 97a1ba6..5eb1574 100644
 --- a/lib/mdnsd/mdnsd.c
@@ -396,7 +422,7 @@ index 9e7ae85..8f90088 100644
     // Next a scrambling
     for (i = 0; i < 840; i++)
 diff --git a/lib/raop.c b/lib/raop.c
-index a05c2e9..d5fabbe 100644
+index a05c2e9..fc6aec1 100644
 --- a/lib/raop.c
 +++ b/lib/raop.c
 @@ -127,6 +127,8 @@ typedef struct raop_conn_s raop_conn_t;
@@ -408,6 +434,43 @@ index a05c2e9..d5fabbe 100644
  static void *
  conn_init(void *opaque, unsigned char *local, int locallen, unsigned char *remote, int remotelen, unsigned int zone_id) {
      raop_t *raop = opaque;
+@@ -347,6 +349,12 @@ conn_request(void *ptr, http_request_t *request, http_response_t **response) {
+                 const char *dacp_id = http_request_get_header(request, "DACP-ID");
+                 raop->callbacks.export_dacp(raop->callbacks.cls, active_remote, dacp_id);
+             }
++            if (raop->callbacks.export_dacp_address) {   /* moonlight-xbox360 */
++                char address[40] = { '\0' };
++                utils_ipaddress_to_string(conn->remotelen, conn->remote, conn->zone_id, address, (int) sizeof(address));
++                raop->callbacks.export_dacp_address(raop->callbacks.cls, active_remote,
++                                                    http_request_get_header(request, "DACP-ID"), address);
++            }
+         }
+     }
+ 
+@@ -471,6 +479,8 @@ conn_request(void *ptr, http_request_t *request, http_response_t **response) {
+         } else if (!strcmp(method, "PUT")) {
+             if (!strncmp (url, "/setProperty?", strlen("/setProperty?"))) {
+                 handler = &http_handler_set_property;
++            } else if (!strcmp(url, "/photo")) {   /* moonlight-xbox360 */
++                handler = &http_handler_photo;
+             }
+         }
+     } else if (hls_request) {
+diff --git a/lib/raop.h b/lib/raop.h
+index dd9c774..347f1e0 100644
+--- a/lib/raop.h
++++ b/lib/raop.h
+@@ -112,6 +112,10 @@ struct raop_callbacks_s {
+     bool  (*check_register) (void *cls, const char *pk_str);
+     const char*  (*passwd) (void *cls, int *len);
+     void  (*export_dacp) (void *cls, const char *active_remote, const char *dacp_id);
++    /* moonlight-xbox360: the same with the sender's address (its DACP remote is there), and a photo the sender
++     * shows on the receiver (PUT /photo: JPEG bytes). */
++    void  (*export_dacp_address) (void *cls, const char *active_remote, const char *dacp_id, const char *address);
++    void  (*photo) (void *cls, const char *data, int datalen);
+     /* for HLS video player controls */
+     void  (*on_video_play) (void *cls, const char *location, const float start_position);
+     void  (*on_video_scrub) (void *cls, const float position);
 diff --git a/lib/raop_ntp.c b/lib/raop_ntp.c
 index 8172baa..8107108 100644
 --- a/lib/raop_ntp.c

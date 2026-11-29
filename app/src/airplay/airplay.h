@@ -3,6 +3,8 @@
  * audio.c. */
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #include "core/config.h"
 
@@ -41,6 +43,32 @@ typedef struct {
 } AirplayStats;
 void airplay_get_stats(AirplayStats *stats);
 
+/* Music from a phone (AirPlay audio, not mirroring): what's playing, for the Now playing screen. */
+typedef struct {
+    bool on;                  /* a sender is playing music here (connected, its sound not mirroring's) */
+    bool playing;             /* sound is coming (not paused) */
+    char title[128], artist[128], album[128];
+    char sender[64];
+    unsigned track;           /* changes with each new track */
+    unsigned cover_number;    /* changes with each new cover (airplay_copy_cover) */
+    bool has_cover;
+    float position_s, duration_s;   /* 0 duration: not known */
+} AirplayMusic;
+void airplay_get_music(AirplayMusic *music);
+/* The cover art's bytes (JPEG or PNG) as they are now and their number: a malloc'd copy, NULL with none. */
+uint8_t *airplay_copy_cover(unsigned *number, size_t *size);
+/* A photo the phone shows on the TV: whether one is showing, and its number (changes with each photo). */
+bool airplay_photo_showing(unsigned *number);
+/* The photo's bytes (JPEG) as they are now and their number: a malloc'd copy, NULL with none. */
+uint8_t *airplay_copy_photo(unsigned *number, size_t *size);
+/* The controller put it away (it shows again with the phone's next photo). */
+void airplay_hide_photo(void);
+
+/* False while a game streams: a phone's mirrored video is dropped (music still plays). */
+void airplay_set_video_allowed(bool allowed);
+/* Whether video was dropped since the last call: a phone tried to mirror during a game. */
+bool airplay_take_video_refused(void);
+
 /* Starts the receiver with the AirPlay settings (does nothing if it runs). The state says how it went. */
 void airplay_start(const Config *config);
 /* Stops it, ending any mirroring. */
@@ -52,6 +80,10 @@ void airplay_get_view(AirplayView *view);
 void airplay_set_record(int seconds);
 /* TEST: the Apple TV model the receiver announces ("" for its own, AppleTV3,2). */
 void airplay_set_test_model(const char *model);
+/* TEST: at most this many frames wait to be decoded (0: the usual 8). */
+void airplay_set_queue_max(int frames);
+/* TEST: the wait that counts as late for the deeper queue, ms (0: 150). */
+void airplay_set_queue_limit(int ms);
 /* DEBUG: hold the phone's frames this many ms before decoding, read the network freely (0: normal). */
 void airplay_set_debug_buffer(int ms);
 bool airplay_mirroring(void);
