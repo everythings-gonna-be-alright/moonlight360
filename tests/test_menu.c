@@ -46,7 +46,21 @@ static void open(bool notices)
 int main(int argc, char **argv)
 {
     const char *scenario = argc > 1 ? argv[1] : "";
-    if (!strcmp(scenario, "all_apps")) {
+    if (!strcmp(scenario, "settings_sections")) {
+        /* Settings: every section has its description, and the rail goes down them all, each frame drawn (0.6.0
+         * had none for AirPlay, Advanced got NULL, and drawing it rebooted the console). */
+        snprintf(config.seen_version, sizeof config.seen_version, "%s", APP_VERSION);
+        open(false);
+        act(INPUT_GAMEPAD_RIGHT_SHOULDER);                     /* Settings, on its sections */
+        for (int section = 0; section < 9; section++) {    /* past the last of the seven: it stops there */
+            act(INPUT_GAMEPAD_DPAD_DOWN);
+            for (int frame = 0; frame < 4; frame++) {
+                gfx_frame_begin(W, H);
+                menu_draw(W, H);
+            }
+        }
+        CHECK(true);   /* drawn all the way without a crash */
+    } else if (!strcmp(scenario, "all_apps")) {
         /* Play, down to All apps, into the list, an app chosen: the cursor must be on Start streaming, so A
          * streams. Up to 0.5.0 it was left on All apps, and A opened the list again. */
         snprintf(config.seen_version, sizeof config.seen_version, "%s", APP_VERSION);

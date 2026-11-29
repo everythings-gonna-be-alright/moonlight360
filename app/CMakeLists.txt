@@ -112,4 +112,4 @@ target_link_libraries(moonlight360 PRIVATE gamestream moonlight-common-c opus ai
 xsdk_add_shaders(moonlight360 shaders/yuv.vert shaders/yuv.frag shaders/shape.vert shaders/shape.frag shaders/font.vert shaders/font.frag shaders/image.vert shaders/image.frag)
 # 0x40, INSECURE_SOCKETS: without it, started from devlaunch after a cold boot (no Aurora before it), the network
 # was half there: AirPlay got nothing until Aurora had run once (2026-11-26).
-xsdk_add_xex(moonlight360 NAME "Moonlight 360" VERSION 0.6.0.0 SYSTEM_FLAGS 0x40)
+xsdk_add_xex(moonlight360 NAME "Moonlight 360" VERSION 0.6.1.0 SYSTEM_FLAGS 0x40)

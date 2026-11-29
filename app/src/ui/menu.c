@@ -931,7 +931,8 @@ static void draw_notice(uint32_t width, uint32_t height)
     const bool same_minor = minor && !strncmp(config->seen_version, APP_VERSION, (size_t)(minor - APP_VERSION) + 1);
     for (unsigned i = 0; i < COUNT(features) && !same_minor; i++)
         news[news_count++] = features[i];
-    for (unsigned i = 0; fixes[i]; i++)
+    /* A patch's fixes go to those who ran this 0.x before it: coming from an older one, they never met the bugs. */
+    for (unsigned i = 0; fixes[i] && same_minor; i++)
         news[news_count++] = fixes[i];
     static const char *const offer = N_(
         "Moonlight can look on GitHub for a newer version each time it starts and download it. It asks before "

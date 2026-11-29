@@ -55,6 +55,8 @@ static void f_small_right(int32_t right, int32_t y, uint32_t argb, const char *t
 /* Wrapped text, line by line, line_h apart; returns how many lines. */
 static int f_lines(int32_t x, int32_t y, uint32_t argb, const char *text, int chars, int32_t line_h, bool small)
 {
+    if (!text)   /* nothing to say (a crash on the console when a section had no description, v0.6.0) */
+        return 0;
     char wrapped[1024];
     const int n = gfx_wrap(wrapped, sizeof wrapped, text, chars);
     char *line = wrapped;
@@ -641,6 +643,8 @@ static const char *const f_section_about[FRESH_TABS] = {
     N_("What opens the stream menu while you play, and whether the controller rumbles."),
     N_("Where the game's sound plays, the menus' clicks, and how the sound travels from the PC."),
     N_("How the menus look, the Recent row on Play, and the stats over the game."),
+    N_("Mirroring a phone, iPad or Mac to the TV, and music from the phone: what it's offered, and what plays during "
+       "a game."),
     N_("Network packets and test switches. Best left as they are unless something's wrong."),
     NULL,
 };

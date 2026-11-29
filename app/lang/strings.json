@@ -924,6 +924,12 @@
   "es": "Sonidos del menú"
  },
  {
+  "en": "Mirroring a phone, iPad or Mac to the TV, and music from the phone: what it's offered, and what plays during a game.",
+  "uk": "Дублювання телефона, iPad чи Mac на телевізор і музика з телефона: що йому пропонують і що грає під час гри.",
+  "fr": "La recopie d'un téléphone, d'un iPad ou d'un Mac sur la TV, et la musique du téléphone: ce qui lui est proposé et ce qui joue pendant une partie.",
+  "es": "La duplicación de un teléfono, iPad o Mac en la TV, y la música del teléfono: lo que se le ofrece y lo que suena durante una partida."
+ },
+ {
   "en": "Moon",
   "uk": "Місяць",
   "fr": "Lune",
@@ -1528,6 +1534,12 @@
   "uk": "Налаштування",
   "fr": "Paramètres",
   "es": "Ajustes"
+ },
+ {
+  "en": "Settings no longer restarts the console: moving down to AirPlay and Advanced crashed it in 0.6.0.",
+  "uk": "Налаштування більше не перезапускають консоль: перехід до AirPlay і «Додатково» у 0.6.0 призводив до збою.",
+  "fr": "Les Paramètres ne redémarrent plus la console: descendre jusqu'à AirPlay et Avancé la faisait planter en 0.6.0.",
+  "es": "Ajustes ya no reinicia la consola: bajar hasta AirPlay y Avanzado la bloqueaba en la 0.6.0."
  },
  {
   "en": "Show log",

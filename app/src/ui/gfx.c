@@ -661,6 +661,8 @@ void gfx_fit(char *out, size_t size, const char *in, int max_chars)
 
 int gfx_wrap(char *out, size_t size, const char *in, int max_chars)
 {
+    if (!in)   /* no text: no lines */
+        in = "";
     size_t o = 0;
     int lines = 1, column = 0;
     if (!size)

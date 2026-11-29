@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.6.1
+
+**Fixed**
+- Moving down to *AirPlay* and *Advanced* in *Settings* restarted the console.
+
 ## v0.6.0
 
 **New**

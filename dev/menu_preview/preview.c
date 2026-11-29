@@ -508,7 +508,7 @@ static void notice_shots(const char *dir)
     menu_set_notices(true);
     press(INPUT_GAMEPAD_A);                            /* past the startup, if this is the first menu drawn */
     shot_settled(dir, "fresh-15-whats-new", 4);        /* a version's first start */
-    snprintf(config.seen_version, sizeof config.seen_version, "0.5.0");
+    snprintf(config.seen_version, sizeof config.seen_version, "0.6.0");
     shot_settled(dir, "fresh-15b-whats-new-patch", 4); /* coming from the same 0.x: this patch's fixes alone */
     config.seen_version[0] = 0;
     press(INPUT_GAMEPAD_A);
@@ -1439,6 +1439,35 @@ int main(int argc, char **argv)
     if (argc > 2 && !strcmp(argv[2], "fresh")) {
         fresh_shots(dir);
         notice_shots(dir);
+        return 0;
+    }
+    if (argc > 2 && !strcmp(argv[2], "railwalk")) {
+        /* Settings: down the sections and back, every frame drawn (a crash on the console, 2026-11-29). */
+        static Config c = { .host = "192.168.1.100", .width = 1920, .height = 1080, .fps = 60, .bitrate_kbps = 30000,
+                            .decode = true, .draw = true, .app_id = 3, .airplay = true, .airplay_name = "Moonlight 360",
+                            .airplay_width = 1440, .airplay_height = 1080, .airplay_fps = 60,
+                            .airplay_music_games = true, .airplay_track_popups = true };
+        menu_open(&c, "moonlight.ini");
+        for (int f = 0; f < 150; f++) { clear(); gfx_frame_begin(W, H); menu_draw(W, H); }
+        press(INPUT_GAMEPAD_RIGHT_SHOULDER);
+        for (int step = 0; step < 16; step++) {
+            press(step < 8 ? INPUT_GAMEPAD_DPAD_DOWN : INPUT_GAMEPAD_DPAD_UP);
+            for (int f = 0; f < 12; f++) { clear(); gfx_frame_begin(W, H); menu_draw(W, H); }
+            char name[32];
+            snprintf(name, sizeof name, "railwalk-%02d", step);
+            write_png_named(dir, name);
+        }
+        for (int t = 0; t < 7; t++) {   /* into each section's rows, down all of them */
+            press(INPUT_GAMEPAD_A);
+            for (int r = 0; r < 9; r++) {
+                press(INPUT_GAMEPAD_DPAD_DOWN);
+                for (int f = 0; f < 4; f++) { clear(); gfx_frame_begin(W, H); menu_draw(W, H); }
+            }
+            press(INPUT_GAMEPAD_B);
+            press(INPUT_GAMEPAD_DPAD_DOWN);
+            for (int f = 0; f < 4; f++) { clear(); gfx_frame_begin(W, H); menu_draw(W, H); }
+        }
+        printf("railwalk done\n");
         return 0;
     }
     if (argc > 2 && !strcmp(argv[2], "nowplaying")) {
